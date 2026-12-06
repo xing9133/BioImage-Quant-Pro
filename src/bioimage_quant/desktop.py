@@ -8,7 +8,7 @@ from datetime import datetime
 from PIL import Image, ImageTk
 from .core import Parameters
 from .workspace import Project, Sample, Review, load_preset, save_preset
-from .reporting import export_review, run_batch
+from .reporting import export_review, run_batch, restore_review, consolidate_reviewed
 
 class Workbench:
     def __init__(self,root):
@@ -24,6 +24,7 @@ class Workbench:
         self.transform=None
         self.drag_start=None
         self.drag_rect=None
+        self.stroke_points=[]
         self.threshold=tk.StringVar(value="0.15")
         self.min_area=tk.StringVar(value="20")
         self.pixel=tk.StringVar(value="")
@@ -50,7 +51,7 @@ class Workbench:
             ttk.Label(settings,text=label).pack(side="left")
             ttk.Entry(settings,textvariable=var,width=7).pack(side="left",padx=4)
         tools=ttk.Frame(right); tools.pack(fill="x",pady=6)
-        for label,action in [("预览分割",self.preview),("全图ROI",self.reset_roi),("撤销",self.undo),("确认复核",self.confirm),("导出当前",self.export)]:
+        for label,action in [("预览分割",self.preview),("全图ROI",self.reset_roi),("撤销",self.undo),("确认复核",self.confirm),("导出当前",self.export),("打开复核",self.open_review),("汇总复核",self.consolidate)]:
             b=ttk.Button(tools,text=label,command=lambda fn=action:self.safe(fn))
             b.pack(side="left",padx=2); self.buttons.append(b)
         ttk.Checkbutton(tools,text="轮廓",variable=self.show_overlay,command=self.render).pack(side="left")
@@ -171,8 +172,12 @@ class Workbench:
     def press(self,e):
         if self.busy or not self.review:return
         self.drag_start=(e.x,e.y,self.point(e))
+        self.stroke_points=[self.point(e)]
     def motion(self,e):
-        if self.busy or self.mode.get()!="ROI" or not self.drag_start:return
+        if self.busy or not self.drag_start:return
+        if self.mode.get() in ("paint","erase"):
+            self.stroke_points.append(self.point(e));return
+        if self.mode.get()!="ROI":return
         if self.drag_rect:self.canvas.delete(self.drag_rect)
         self.drag_rect=self.canvas.create_rectangle(*self.drag_start[:2],e.x,e.y,outline="yellow",dash=(3,3))
     def release(self,e):
@@ -188,7 +193,7 @@ class Workbench:
                 if x1-x0<2 or y1-y0<2:return
                 self.preview(True,(x0,y0,x1+1,y1+1))
             elif mode=="delete":self.review.delete_component(*end);self.render()
-            else:self.review.brush(*end,int(self.radius.get()),mode=="paint");self.render()
+            else:self.review.stroke([*self.stroke_points,end],int(self.radius.get()),mode=="paint");self.render()
         self.safe(apply)
     def undo(self):
         if self.review:self.review.undo();self.render()
@@ -200,6 +205,30 @@ class Workbench:
         if parent:
             target=Path(parent)/datetime.now().strftime("review_%Y%m%d_%H%M%S_%f")
             export_review(self.review,target);messagebox.showinfo("导出完成",str(target))
+    def open_review(self):
+        path=filedialog.askdirectory(title="选择含 manifest.json 的单张结果目录")
+        if not path:return
+        review,_=restore_review(path)
+        matches=[i for i,s in enumerate(self.project.samples) if s==review.sample]
+        if not matches:raise ValueError("结果不属于当前项目，请先打开对应项目")
+        if not self.discard():return
+        self.selected=matches[0]
+        self.review=review
+        self.update_params(review.params)
+        self.tree.selection_set(str(self.selected))
+        self.render()
+    def consolidate(self):
+        if not self.project.samples:raise ValueError("项目无图片")
+        parent=filedialog.askdirectory(title="选择存放已确认复核结果子目录的文件夹")
+        if not parent:return
+        bundles=sorted(p.parent for p in Path(parent).glob("*/manifest.json"))
+        if not bundles:raise ValueError("未找到复核结果子目录")
+        params=self.params()
+        output=filedialog.askdirectory(title="选择汇总输出目录")
+        if not output:return
+        target=Path(output)/datetime.now().strftime("consolidated_%Y%m%d_%H%M%S_%f")
+        records,missing=consolidate_reviewed(self.project,params,bundles,target)
+        messagebox.showinfo("汇总完成",f"已复核 {len(records)}；缺失 {len(missing)}。{target}")
     def batch(self):
         if not self.project.samples:raise ValueError("项目无图片")
         params=self.params()

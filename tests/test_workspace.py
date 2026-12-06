@@ -105,3 +105,45 @@ def test_split_by_erasing(tmp_path):
 def test_desktop_import():
     from bioimage_quant.desktop import Workbench
     assert callable(Workbench)
+
+
+def test_restore_and_consolidate(tmp_path):
+    from bioimage_quant.reporting import restore_review,consolidate_reviewed
+    a=sample(tmp_path,"a","g","r","1")
+    b=sample(tmp_path,"b","g","r","2")
+    params=Parameters(.15,10)
+    p=Project((a,b))
+    review=Review(a,params)
+    review.delete_component(3,3)
+    review.confirm()
+    bundle=tmp_path/"one"
+    export_review(review,bundle)
+    loaded,record=restore_review(bundle)
+    assert loaded.reviewed and loaded.audit==review.audit
+    assert np.array_equal(loaded.mask,review.mask)
+    loaded.brush(12,12,2,True)
+    assert not loaded.reviewed
+    records,missing=consolidate_reviewed(p,params,[bundle],tmp_path/"partial")
+    assert len(records)==1 and len(missing)==1
+    wb=load_workbook(tmp_path/"partial"/"reviewed_results.xlsx")
+    assert list(wb["Replicates"].values)[1][4:7]==(False,False,None)
+    rb=Review(b,params);rb.confirm()
+    two=tmp_path/"two";export_review(rb,two)
+    records,missing=consolidate_reviewed(p,params,[bundle,two],tmp_path/"complete")
+    assert len(records)==2 and not missing
+    wb=load_workbook(tmp_path/"complete"/"reviewed_results.xlsx")
+    assert list(wb["Replicates"].values)[1][4:7]==(True,True,1.5)
+    with pytest.raises(ValueError):consolidate_reviewed(p,params,[bundle,bundle],tmp_path/"duplicate")
+    with pytest.raises(ValueError):consolidate_reviewed(p,Parameters(.2,10),[bundle],tmp_path/"mismatch")
+    (bundle/"edit_log.json").write_text("[]")
+    with pytest.raises(ValueError):restore_review(bundle)
+
+
+def test_continuous_stroke_and_single_undo(tmp_path):
+    r=Review(sample(tmp_path),Parameters(.15,10))
+    original=r.mask.copy()
+    r.stroke([(24,20),(24,29)],1,False)
+    assert r.measure()[1]["component_count"]==3
+    assert len(r.audit)==1
+    r.undo()
+    assert np.array_equal(original,r.mask)

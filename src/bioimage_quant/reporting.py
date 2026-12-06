@@ -128,3 +128,81 @@ def run_batch(project,params,destination,progress=None):
     write_workbook(destination/"results.xlsx",records,failures,project.samples)
     write_json(destination/"batch_log.json",{"utc":now(),"software_version":__version__,"parameters":asdict(params),"expected":len(project.samples),"successful":len(records),"failures":failures,"reviewed":False})
     return records,failures
+
+
+def restore_review(bundle):
+    """Reload a saved review only after verifying its data and current source."""
+    from .workspace import Sample, read_json
+    from .core import Parameters
+    bundle=Path(bundle)
+    record=read_json(bundle/"manifest.json")
+    if record.get("schema")!=1 or record.get("assay")!="transwell" or record.get("algorithm")!=TranswellColor.algorithm:
+        raise ValueError("Incompatible result bundle")
+    required={"labels_original.tif","labels_final.tif","roi.tif","overlay.png","objects.csv","edit_log.json"}
+    if set(record["outputs"])!=required:
+        raise ValueError("Unexpected or missing bundle files")
+    for name,expected in record["outputs"].items():
+        if digest((bundle/name).read_bytes())!=expected:
+            raise ValueError(f"Bundle hash mismatch: {name}")
+    review=Review(Sample(**record["sample"]),Parameters(**record["parameters"]),tuple(record["roi_xyxy_exclusive"]))
+    if review.source_sha256!=record["source_sha256"]:
+        raise ValueError("Source image changed")
+    original=tifffile.imread(bundle/"labels_original.tif")
+    final=tifffile.imread(bundle/"labels_final.tif")
+    roi=tifffile.imread(bundle/"roi.tif")
+    if not np.array_equal(original,review.labels(True)) or not np.array_equal(roi,review.region.astype(np.uint8)):
+        raise ValueError("Original segmentation or ROI cannot be reproduced")
+    if final.shape!=review.mask.shape or final.dtype.kind not in "iu" or np.any(final<0):
+        raise ValueError("Invalid saved labels")
+    review.mask=final>0
+    if np.any(review.mask & ~review.region) or not np.array_equal(final,review.labels()):
+        raise ValueError("Invalid final connected labels")
+    if mask_hash(review.original)!=record["original_mask_sha256"] or mask_hash(review.mask)!=record["final_mask_sha256"]:
+        raise ValueError("Mask hash mismatch")
+    review.audit=read_json(bundle/"edit_log.json")
+    current=mask_hash(review.original)
+    for event in review.audit:
+        if event["operation"]=="confirm_review":
+            if event["mask_sha256"]!=current:
+                raise ValueError("Invalid confirmation log")
+        else:
+            if event["before"]!=current:
+                raise ValueError("Broken edit history")
+            current=event["after"]
+    if current!=mask_hash(review.mask):
+        raise ValueError("Edit history does not match final mask")
+    confirmed=bool(review.audit and review.audit[-1]["operation"]=="confirm_review")
+    if record["reviewed"]!=confirmed:
+        raise ValueError("Review flag does not match audit")
+    review.reviewed=confirmed
+    if review.measure()[1]!=record["metrics"] or review.measure(True)[1]!=record["initial_metrics"]:
+        raise ValueError("Stored measurements do not match masks")
+    return review,record
+
+def consolidate_reviewed(project, params, bundles, destination):
+    """Aggregate verified reviewed fields only; no silent duplicates or missing fields."""
+    destination=Path(destination)
+    if destination.exists():
+        raise FileExistsError(destination)
+    expected={s.path:s for s in project.samples}
+    selected={}
+    provenance=[]
+    for bundle in bundles:
+        review,record=restore_review(bundle)
+        s=review.sample
+        if s.path not in expected or s!=expected[s.path]:
+            raise ValueError(f"Review does not belong to project: {s.path}")
+        if review.params!=params:
+            raise ValueError(f"Review parameter mismatch: {s.path}")
+        if not review.reviewed:
+            raise ValueError(f"Field not confirmed: {s.path}")
+        if s.path in selected:
+            raise ValueError(f"Duplicate review for: {s.path}")
+        selected[s.path]=record
+        provenance.append({"path":str(Path(bundle).resolve()),"manifest_sha256":digest((Path(bundle)/"manifest.json").read_bytes()),"source_sha256":review.source_sha256})
+    records=[selected[s.path] for s in project.samples if s.path in selected]
+    failures=[{"sample":asdict(s),"error":"Missing confirmed review"} for s in project.samples if s.path not in selected]
+    destination.mkdir(parents=True,exist_ok=False)
+    write_workbook(destination/"reviewed_results.xlsx",records,failures,project.samples)
+    write_json(destination/"consolidation_log.json",{"utc":now(),"software_version":__version__,"parameters":asdict(params),"expected":len(project.samples),"reviewed":len(records),"missing":failures,"bundles":provenance})
+    return records,failures

@@ -131,6 +131,24 @@ class Review:
         updated=self.mask.copy()
         updated[y0:y1,x0:x1][disk]=bool(add)
         self._edit("paint" if add else "erase",updated,{"x":int(x),"y":int(y),"radius_px":radius})
+    def stroke(self,points,radius,add):
+        if type(radius) is not int or not 1<=radius<=1000:
+            raise ValueError("Brush radius must be 1-1000 pixels")
+        if not points or any(p is None for p in points):
+            raise ValueError("Invalid stroke")
+        updated=self.mask.copy()
+        h,w=updated.shape
+        for (ax,ay),(bx,by) in zip(points,points[1:]+[points[-1]]):
+            if not (0<=ax<w and 0<=bx<w and 0<=ay<h and 0<=by<h):
+                raise ValueError("Point outside image")
+            steps=max(1,math.ceil(math.hypot(bx-ax,by-ay)/max(1,radius/2)))
+            for i in range(steps+1):
+                x=round(ax+(bx-ax)*i/steps);y=round(ay+(by-ay)*i/steps)
+                x0,x1=max(0,x-radius),min(w,x+radius+1)
+                y0,y1=max(0,y-radius),min(h,y+radius+1)
+                yy,xx=np.ogrid[y0:y1,x0:x1]
+                updated[y0:y1,x0:x1][(xx-x)**2+(yy-y)**2<=radius**2]=bool(add)
+        self._edit("paint_stroke" if add else "erase_stroke",updated,{"points":[list(p) for p in points],"radius_px":radius})
     def delete_component(self,x,y):
         if not (0<=y<self.mask.shape[0] and 0<=x<self.mask.shape[1]):
             raise ValueError("Point outside image")
