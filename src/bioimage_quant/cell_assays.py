@@ -44,7 +44,17 @@ def _metrics(labels,region,p):
     if p.pixel_size_um is not None:m["roi_area_um2"]=m["roi_area_px2"]*p.pixel_size_um**2
     return objects,m
 
-def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max_circularity=None,assay="transwell",plated_cells=None):
+def checked_labels(labels,region,binary=False):
+    a=np.asarray(labels)
+    if a.shape!=region.shape or a.dtype.kind not in "iu" or np.any(a<0) or np.any((a>0)&~region):
+        raise ValueError("Invalid corrected labels or foreground outside analysis region")
+    if binary:
+        if np.any(a>1):raise ValueError("Scratch correction must be binary")
+        return a.astype(np.int32)
+    from skimage.measure import label
+    return compact(label(a,background=0,connectivity=2))
+
+def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max_circularity=None,assay="transwell",plated_cells=None,corrected_labels=None):
     if image.ndim!=3 or image.shape[-1]!=3 or image.dtype!=np.uint8 or not image.size:raise ValueError("Require RGB uint8")
     if assay not in ("transwell","colony"):raise ValueError("Unknown stained assay")
     if max_area is not None and (type(max_area) is not int or max_area<p.min_area):raise ValueError("Invalid max area")
@@ -72,6 +82,7 @@ def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max
     removed=np.zeros(region.shape,bool);removed[y0:y1,x0:x1]=reject[labels0]
     labels=np.zeros(region.shape,np.int32)
     labels[y0:y1,x0:x1]=compact(np.where(reject[labels0],0,labels0))
+    if corrected_labels is not None:labels=checked_labels(corrected_labels,region)
     objects,m=_metrics(labels,region,p)
     for obj,prop in zip(objects,regionprops(labels)):
         obj["centroid_y_px"],obj["centroid_x_px"]=map(float,prop.centroid)
@@ -89,7 +100,7 @@ def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max
     if exclude is not None and p.engine in ("otsu","local"):warnings.append("Adaptive threshold calculated on rectangular ROI, including excluded pixels; exclusions applied before object labeling.")
     return AssayOutput(labels,objects,m,{"assay":assay,"parameters":asdict(p),"effective_threshold":used,"roi":list(roi),"max_area":max_area,"min_circularity":min_circularity,"max_circularity":max_circularity,"plated_cells":plated_cells},warnings,{"roi":region,"rejected_mask":removed,"rejected_objects":rejected})
 
-def scratch(image,threshold,window=15,closing=3,orientation="vertical",roi=None,exclude=None,pixel_size_um=None):
+def scratch(image,threshold,window=15,closing=3,orientation="vertical",roi=None,exclude=None,pixel_size_um=None,corrected_labels=None):
     image=_plane(image)
     if not math.isfinite(threshold) or not 0<=threshold<=1:raise ValueError("Texture threshold in normalized intensity units, 0-1")
     if type(window) is not int or window<3 or window>201 or window%2!=1 or type(closing) is not int or not 0<=closing<=50:raise ValueError("Invalid texture window/closing")
@@ -112,6 +123,7 @@ def scratch(image,threshold,window=15,closing=3,orientation="vertical",roi=None,
     chosen=int(candidates[np.argmax(counts[candidates])]) if candidates.size else 0
     gap=np.zeros(image.shape,bool)
     if chosen:gap[y0:y1,x0:x1]=labels==chosen
+    if corrected_labels is not None:gap=checked_labels(corrected_labels,region,binary=True)>0
     out=gap.astype(np.int32)
     widths=gap[y0:y1,x0:x1].sum(axis=1 if orientation=="vertical" else 0)
     eligible=valid.any(axis=1 if orientation=="vertical" else 0)
@@ -130,7 +142,7 @@ def closure(initial,later,elapsed_hours):
     if not a0:raise ValueError("Baseline area is zero; closure undefined")
     return {"initial_area_px2":a0,"later_area_px2":at,"elapsed_hours":elapsed_hours,"closure_percent":100*(a0-at)/a0,"closure_percent_per_hour":100*(a0-at)/a0/elapsed_hours,"review_required":True}
 
-def edu(dapi,signal,nuclear_threshold,positive_threshold,positive_fraction=.5,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None):
+def edu(dapi,signal,nuclear_threshold,positive_threshold,positive_fraction=.5,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None):
     dapi,signal=_plane(dapi),_plane(signal)
     if dapi.shape!=signal.shape:raise ValueError("DAPI and EdU must be aligned same-shape planes")
     for a,t in ((dapi,nuclear_threshold),(signal,positive_threshold)):
@@ -139,6 +151,7 @@ def edu(dapi,signal,nuclear_threshold,positive_threshold,positive_fraction=.5,mi
     p=Parameters(min_area=min_area,seed_distance=seed_distance,watershed=watershed,pixel_size_um=pixel_size_um)
     region,roi=_region(dapi.shape,roi,exclude)
     labels=separate((dapi>=nuclear_threshold)&region,p)
+    if corrected_labels is not None:labels=checked_labels(corrected_labels,region)
     objects,m=_metrics(labels,region,p)
     n=int(labels.max())
     counts=np.bincount(labels.ravel(),minlength=n+1)

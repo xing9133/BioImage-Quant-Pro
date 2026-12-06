@@ -1,6 +1,6 @@
 # BioImage Quant Pro 科研图像智能定量工作站
 
-**v0.4.1-dev — Stage 2 classical segmentation prototype. Research only; NOT validated for publication.**
+**v0.4.2-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
 
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
@@ -45,3 +45,5 @@ Desktop 算法比较 runs ten variants on the full original image with the curre
 
 ## Stage 3 experimental assay runner
 Open 常规实验 in desktop to create a JSON job template, use 添加样本/配对 to select local files, explicit EdU/timepoint pairs and optional exclusion masks, then edit parameters, then batch run. Or use `bioimage-quant-assay job.json --output run01`. Supports transwell, colony, scratch, scratch_pair and edu. CPU only; fixed settings per job, per-field labels/overlays/metrics/source hashes/methods, replicate workbook. This separate job editor is not yet a full visual assay-specific UI; outputs are unreviewed and are not connected to Stage 1 review bundles. See docs/stage3.md. No real-image accuracy claim.
+
+Stage 3 review: run automatic batch, open each case with 打开复核, visually inspect source and edit integer labels (click brush/erase/delete/pick; switch paired timepoints or EdU signal). Confirm with reviewer ID. 汇总复核 reads only confirmed cases, recomputes metrics from final labels and original native data, exports separate reviewed Excel/bundles; unconfirmed/invalid cases are missing, incomplete replicates blank. Original files remain unchanged. One confirmation per case, no overwriting; rerun automatic batch to start a new review. No continuous brush/zoom in this editor yet. CLI: bioimage-quant-assay job.json --output reviewed01 --review-root auto01.

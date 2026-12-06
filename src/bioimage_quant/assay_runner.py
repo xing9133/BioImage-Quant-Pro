@@ -55,8 +55,10 @@ def methods(assay,effective):
     descriptions={"transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
-def analyze_case(assay,case,settings,out):
+def analyze_case(assay,case,settings,out,correction=None):
     config=dict(settings);source={}
+    if 'corrected_labels' in config:raise ValueError('Use verified correction workflow')
+    overrides={} if correction is None else correction['labels']
     def read(key,rgb=False):
         path=case[key];a,h=(load_rgb_local if rgb else load_plane)(path)
         source[key]={"path":str(Path(path).resolve()),"sha256":h,"shape":list(a.shape),"dtype":str(a.dtype)}
@@ -69,13 +71,13 @@ def analyze_case(assay,case,settings,out):
     if assay in ("transwell","colony"):
         image=read("image",True)
         p=Parameters(**config.pop("parameters",{}))
-        result=stained(image,p,assay=assay,**config)
+        result=stained(image,p,assay=assay,corrected_labels=overrides.get('labels'),**config)
     elif assay in ("scratch","scratch_pair"):
         image=read("image")
-        result=scratch(image,**config)
+        result=scratch(image,corrected_labels=overrides.get('labels'),**config)
         if assay=="scratch_pair":
             later=read("later")
-            other=scratch(later,**config)
+            other=scratch(later,corrected_labels=overrides.get('later_labels'),**config)
             result.metrics.update(closure(result,other,float(case["elapsed_hours"])))
             result.extra["later_labels"]=other.labels
             result.extra["later_metrics"]=other.metrics
@@ -84,9 +86,15 @@ def analyze_case(assay,case,settings,out):
     elif assay=="edu":
         image=read("image")
         signal=read("signal")
-        result=edu(image,signal,**config)
+        result=edu(image,signal,corrected_labels=overrides.get('labels'),**config)
     else:raise ValueError("Unknown assay")
+    if correction is not None:
+        if source!=correction["sources"]:raise ValueError("Source changed since baseline")
+        result.warnings.append("Human-corrected labels override automatic segmentation filters; raw channel measurements recomputed.")
     out.mkdir(exist_ok=False)
+    if correction is not None:
+        for name,array in correction["originals"].items():tifffile.imwrite(out/(name+"_original.tif"),array)
+        write_json(out/"review_log.json",correction["audit"])
     tifffile.imwrite(out/"labels.tif",result.labels)
     Image.fromarray(visualize(image,result.labels,result.extra.get("positive_labels"))).save(out/"overlay.png")
     table_csv(out/"objects.csv",result.objects)
@@ -95,13 +103,17 @@ def analyze_case(assay,case,settings,out):
             if k.endswith("overlay"):Image.fromarray(v).save(out/(k+".png"))
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
         else:write_json(out/(k+".json"),v)
-    report={"schema":1,"assay":assay,"algorithm":assay+"-cpu-v1","software_version":__version__,"utc":now(),"reviewed":False,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":result.effective,"metrics":result.metrics,"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
-    (out/"methods.txt").write_text(methods(assay,result.effective),encoding="utf-8")
+    report={"schema":1,"assay":assay,"algorithm":assay+"-cpu-v1","software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":result.effective,"metrics":result.metrics,"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
+    method=methods(assay,result.effective)
+    if correction is not None:
+        report["baseline_manifest_sha256"]=correction["baseline_sha256"]
+        method=method.replace("Outputs are unreviewed algorithmic estimates; independent validation and visual review are required.","Labels were visually reviewed and manually corrected as needed; quantitative measurements were recomputed from final labels. Independent accuracy validation is still required.")
+    (out/"methods.txt").write_text(method,encoding="utf-8")
     report["outputs"]["methods.txt"]=digest((out/"methods.txt").read_bytes())
     write_json(out/"manifest.json",report)
     return report
 
-def run_job(config,output,progress=None):
+def run_job(config,output,progress=None,review_root=None):
     if config.get("schema")!=1:raise ValueError("Unsupported job schema")
     assay=config["assay"];settings=config["settings"];cases=config["cases"]
     if assay not in ("transwell","colony","scratch","scratch_pair","edu") or not cases:raise ValueError("Unknown assay or empty job")
@@ -112,12 +124,18 @@ def run_job(config,output,progress=None):
         k=(c["replicate"],c["field"]);p=str(Path(c["image"]).resolve())
         if k in keys or p in paths or (c["replicate"] in reps and reps[c["replicate"]]!=c["group"]):raise ValueError("Duplicate field/path or inconsistent group")
         keys.add(k);paths.add(p);reps[c["replicate"]]=c["group"]
+    if review_root is not None:
+        from .assay_review import load_correction
+        review_root=Path(review_root)
+        if json.loads((review_root/'job.json').read_text(encoding='utf-8'))!=config:raise ValueError('Review job mismatch')
     out=Path(output);out.mkdir(parents=True,exist_ok=False)
     write_json(out/"job.json",config)
     records=[];failures=[]
     for i,c in enumerate(cases,1):
         folder=out/f"case_{i:05d}"
-        try:records.append(analyze_case(assay,c,settings,folder))
+        try:
+            correction=load_correction(review_root/f'case_{i:05d}',assay,c,settings) if review_root is not None else None
+            records.append(analyze_case(assay,c,settings,folder,correction))
         except Exception as exc:failures.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],"error":f"{type(exc).__name__}: {exc}"})
         if progress:progress(i,len(cases))
     numeric=sorted({k for r in records for k,v in r["metrics"].items() if type(v) in (int,float) or v is None})
@@ -131,15 +149,15 @@ def run_job(config,output,progress=None):
         rows.append([g,rep,expected,len(subset),complete]+vals)
     _table(wb.create_sheet("Replicates"),["group","replicate","expected","success","complete"]+["field_mean_"+k for k in numeric],rows)
     _table(wb.create_sheet("Failures"),["group","replicate","field","error"],[[f[k] for k in ("group","replicate","field","error")] for f in failures])
-    _table(wb.create_sheet("Notes"),["item","value"],[["status","Unreviewed research estimates; not validated."],["replicates","Independent biological repeats only; field means not pooled rates."],["missing","Incomplete repeats have blank means."],["methods","Actual parameters and source hashes in each case manifest."]])
+    _table(wb.create_sheet("Notes"),["item","value"],[["status","Human-reviewed estimates; not validated." if review_root is not None else "Unreviewed research estimates; not validated."],["replicates","Independent biological repeats only; field means not pooled rates."],["missing","Incomplete repeats have blank means."],["methods","Actual parameters and source hashes in each case manifest."]])
     with (out/"results.xlsx").open("xb") as f:wb.save(f)
-    write_json(out/"batch_log.json",{"schema":1,"assay":assay,"expected":len(cases),"successful":len(records),"failures":failures,"reviewed":False,"utc":now()})
+    write_json(out/"batch_log.json",{"schema":1,"assay":assay,"expected":len(cases),"successful":len(records),"failures":failures,"reviewed":review_root is not None and not failures,"utc":now()})
     return records,failures
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("job");p.add_argument("--output",required=True)
+    p=argparse.ArgumentParser();p.add_argument("job");p.add_argument("--output",required=True);p.add_argument("--review-root")
     a=p.parse_args();config=json.loads(Path(a.job).read_text(encoding="utf-8"))
-    records,failures=run_job(config,a.output)
+    records,failures=run_job(config,a.output,review_root=a.review_root)
     print(json.dumps({"successful":len(records),"failed":len(failures)},indent=2))
     if failures:raise SystemExit(2)
 if __name__=="__main__":main()

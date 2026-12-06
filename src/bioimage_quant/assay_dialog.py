@@ -5,6 +5,7 @@ from tkinter import ttk,filedialog,messagebox,simpledialog
 from pathlib import Path
 from datetime import datetime
 from .assay_runner import run_job
+from .assay_review import open_editor
 
 DEFAULTS={
 "transwell":{"parameters":{"threshold":.15,"min_area":20,"watershed":True,"seed_distance":8},"max_area":None,"min_circularity":None,"max_circularity":None},
@@ -86,6 +87,28 @@ def open_dialog(parent):
                 events.put(("done",f"成功{len(r)}，失败{len(f)}；{target}"))
             except Exception as exc:events.put(("done",str(exc)))
         threading.Thread(target=worker,daemon=True).start()
+    def review():
+        if busy[0]:return
+        path=filedialog.askdirectory(parent=win,title="选择 case_000xx 自动分析结果目录")
+        if path:
+            try:open_editor(win,path)
+            except Exception as exc:messagebox.showerror("复核失败",str(exc),parent=win)
+    def consolidate():
+        if busy[0]:return
+        path=filedialog.askdirectory(parent=win,title="选择包含 job.json 和 case 子目录的原始批次")
+        if not path:return
+        try:data=json.loads((Path(path)/"job.json").read_text(encoding="utf-8"))
+        except Exception as exc:messagebox.showerror("任务错误",str(exc),parent=win);return
+        dest=filedialog.askdirectory(parent=win,title="选择新的复核汇总输出父目录")
+        if not dest:return
+        target=Path(dest)/datetime.now().strftime("reviewed_%Y%m%d_%H%M%S_%f")
+        busy[0]=True
+        def worker():
+            try:
+                r,f=run_job(data,target,lambda i,n:events.put(("progress",f"{i}/{n}")),review_root=path)
+                events.put(("done",f"已复核 {len(r)}；缺失/失败 {len(f)}；{target}"))
+            except Exception as exc:events.put(("done",str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
     def poll():
         try:
             while True:
@@ -95,6 +118,6 @@ def open_dialog(parent):
         win.after(100,poll)
     def close():
         if not busy[0]:win.destroy()
-    for name,action in [("生成模板",template),("添加样本/配对",add_samples),("载入任务",load),("保存任务",save),("批量运行",run)]:ttk.Button(bar,text=name,command=action).pack(side="left")
+    for name,action in [("生成模板",template),("添加样本/配对",add_samples),("载入任务",load),("保存任务",save),("批量运行",run),("打开复核",review),("汇总复核",consolidate)]:ttk.Button(bar,text=name,command=action).pack(side="left")
     ttk.Label(win,textvariable=status,wraplength=850).pack(fill="x")
     win.protocol("WM_DELETE_WINDOW",close);template();win.after(100,poll)

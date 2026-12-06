@@ -1,0 +1,130 @@
+"""Local visual correction of Stage 3 bundles. Separate baseline and reviewed runs."""
+import json
+from pathlib import Path
+from datetime import datetime
+import numpy as np
+import tifffile
+from PIL import Image,ImageTk
+from .workspace import digest,write_json,now
+from .cell_assays import checked_labels
+
+def baseline(folder):
+    folder=Path(folder)
+    record=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
+    if record.get("schema")!=1 or record.get("reviewed") is not False:raise ValueError("Expected automatic Stage 3 bundle")
+    for name,h in record["outputs"].items():
+        if Path(name).name!=name or digest((folder/name).read_bytes())!=h:raise ValueError("Baseline output hash mismatch")
+    for src in record["sources"].values():
+        if digest(Path(src["path"]).read_bytes())!=src["sha256"]:raise ValueError("Source hash mismatch")
+    return record
+
+def label_hash(a):
+    return digest(np.ascontiguousarray(a,dtype="<i4").tobytes())
+
+def save_correction(folder,labels,reviewer):
+    folder=Path(folder);r=baseline(folder)
+    if not isinstance(reviewer,str) or not reviewer.strip():raise ValueError("Reviewer ID required")
+    region=tifffile.imread(folder/"roi.tif")>0
+    names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
+    if set(labels)!=set(names):raise ValueError("Both paired timepoints must be reviewed")
+    dest=folder/"review";dest.mkdir(exist_ok=False)
+    audit=[]
+    for name in names:
+        original=tifffile.imread(folder/(name+".tif"))
+        final=checked_labels(labels[name],region,binary=r["assay"].startswith("scratch"))
+        tifffile.imwrite(dest/(name+".tif"),final)
+        audit.append({"layer":name,"original_label_sha256":label_hash(original),"final_label_sha256":label_hash(final),"changed_pixels":int(np.count_nonzero(original!=final)),"file_sha256":digest((dest/(name+".tif")).read_bytes())})
+    doc={"schema":1,"reviewer":reviewer.strip(),"utc":now(),"confirmed":True,"baseline_sha256":digest((folder/"manifest.json").read_bytes()),"layers":audit}
+    write_json(dest/"confirmation.json",doc)
+    return doc
+
+def load_correction(folder,assay,case,settings):
+    folder=Path(folder);r=baseline(folder)
+    if r["assay"]!=assay or any(r[k]!=case[k] for k in ("group","replicate","field")):raise ValueError("Baseline field mismatch")
+    # Job JSON binds settings; original images are hash-checked again during recomputation.
+    job=json.loads((folder.parent/"job.json").read_text(encoding="utf-8"))
+    if job["assay"]!=assay or job["settings"]!=settings or case not in job["cases"]:raise ValueError("Baseline job mismatch")
+    for key,src in r["sources"].items():
+        if str(Path(case[key]).resolve())!=src["path"]:raise ValueError("Baseline source path mismatch")
+    dest=folder/"review";doc=json.loads((dest/"confirmation.json").read_text(encoding="utf-8"))
+    if doc.get("schema")!=1 or doc.get("confirmed") is not True or not doc.get("reviewer") or doc["baseline_sha256"]!=digest((folder/"manifest.json").read_bytes()):raise ValueError("Invalid confirmation")
+    expected={"labels","later_labels"} if assay=="scratch_pair" else {"labels"}
+    if {x["layer"] for x in doc["layers"]}!=expected or len(doc["layers"])!=len(expected):raise ValueError("Missing or duplicate reviewed layer")
+    region=tifffile.imread(folder/"roi.tif")>0
+    labels={};originals={}
+    for x in doc["layers"]:
+        name=x["layer"];path=dest/(name+".tif");a=tifffile.imread(path)
+        original=tifffile.imread(folder/(name+".tif"))
+        if digest(path.read_bytes())!=x["file_sha256"] or label_hash(a)!=x["final_label_sha256"] or label_hash(original)!=x["original_label_sha256"]:raise ValueError("Review label hash mismatch")
+        if int(np.count_nonzero(original!=a))!=x["changed_pixels"]:raise ValueError("Review edit count mismatch")
+        labels[name]=checked_labels(a,region,binary=assay.startswith("scratch"));originals[name]=original
+    return {"labels":labels,"originals":originals,"sources":r["sources"],"audit":doc,"baseline_sha256":doc["baseline_sha256"]}
+
+def open_editor(parent,folder):
+    import tkinter as tk
+    from tkinter import ttk,messagebox,simpledialog
+    from .assay_runner import load_plane,load_rgb_local,visualize
+    folder=Path(folder);r=baseline(folder)
+    region=tifffile.imread(folder/"roi.tif")>0
+    names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
+    labels={n:tifffile.imread(folder/(n+".tif")).astype(np.int32) for n in names}
+    orig={n:a.copy() for n,a in labels.items()}
+    rgb=r["assay"] in ("transwell","colony")
+    images={n:(load_rgb_local if rgb else load_plane)(r["sources"]["later" if n=="later_labels" else "image"]["path"])[0] for n in names}
+    signal=load_plane(r["sources"]["signal"]["path"])[0] if r["assay"]=="edu" else None
+    win=tk.Toplevel(parent);win.title("人工复核 | "+r["assay"]);win.geometry("1050x760")
+    layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False)
+    bar=ttk.Frame(win);bar.pack(fill="x")
+    ttk.Combobox(bar,textvariable=layer,values=names,state="readonly",width=15).pack(side="left")
+    for name,val in [("擦除","erase"),("画笔","paint"),("删除对象","delete"),("拾取标签","pick")]:
+        ttk.Radiobutton(bar,text=name,variable=tool,value=val).pack(side="left")
+    ttk.Label(bar,text="半径").pack(side="left");ttk.Spinbox(bar,from_=1,to=200,textvariable=radius,width=5).pack(side="left")
+    ttk.Label(bar,text="标签ID").pack(side="left");ttk.Entry(bar,textvariable=chosen,width=6).pack(side="left")
+    if signal is not None:ttk.Checkbutton(bar,text="EdU信号",variable=show_signal,command=lambda:render()).pack(side="left")
+    canvas=tk.Canvas(win,bg="#222");canvas.pack(fill="both",expand=True)
+    ttk.Label(win,textvariable=status).pack(fill="x")
+    state={"photo":None,"transform":None,"undo":[],"saved":False}
+    def render():
+        name=layer.get();a=labels[name];im=signal if show_signal.get() and signal is not None else images[name]
+        rgb=visualize(im,a)
+        rgb[~region]=(rgb[~region].astype(float)*.3).astype(np.uint8)
+        h,w=a.shape;cw,ch=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
+        scale=min(cw/w,ch/h,1.0);dw,dh=max(1,round(w*scale)),max(1,round(h*scale))
+        ox,oy=(cw-dw)//2,(ch-dh)//2;state["transform"]=(ox,oy,dw,dh,w,h)
+        state["photo"]=ImageTk.PhotoImage(Image.fromarray(rgb).resize((dw,dh),Image.Resampling.NEAREST))
+        canvas.delete("all");canvas.create_image(ox,oy,image=state["photo"],anchor="nw")
+        status.set(f"{name} | 前景 {int((a>0).sum())} px² | 标签 {len(np.unique(a[a>0]))} | 复核后重新计算所有指标")
+    def click(ev):
+        if state["saved"] or not state["transform"]:return
+        name=layer.get();a=labels[name];ox,oy,dw,dh,w,h=state["transform"]
+        if not ox<=ev.x<ox+dw or not oy<=ev.y<oy+dh:return
+        x=int((ev.x-ox)*w/dw);y=int((ev.y-oy)*h/dh)
+        if not region[y,x]:return
+        try:
+            mode=tool.get()
+            if mode=="pick":chosen.set(int(a[y,x]));return
+            updated=a.copy()
+            if mode=="delete":
+                if a[y,x]>0:updated[a==a[y,x]]=0
+            else:
+                rr=radius.get();val=0 if mode=="erase" else chosen.get()
+                if not 1<=rr<=200 or not 0<=val<=1000000:raise ValueError("Invalid brush radius/label")
+                if r["assay"].startswith("scratch") and val>1:raise ValueError("Scratch label must be 0/1")
+                y0,y1=max(0,y-rr),min(h,y+rr+1);x0,x1=max(0,x-rr),min(w,x+rr+1)
+                yy,xx=np.ogrid[y0:y1,x0:x1];sl=(slice(y0,y1),slice(x0,x1))
+                updated[sl][((xx-x)**2+(yy-y)**2<=rr**2)&region[sl]]=val
+            if not np.array_equal(a,updated):
+                state["undo"].append((name,a));state["undo"]=state["undo"][-10:];labels[name]=updated;render()
+        except Exception as ex:messagebox.showerror("校正失败",str(ex),parent=win)
+    def undo():
+        if state["saved"] or not state["undo"]:return
+        name,a=state["undo"].pop();labels[name]=a;layer.set(name);render()
+    def confirm():
+        if state["saved"]:return
+        reviewer=simpledialog.askstring("确认复核","输入复核者ID；确认已检查所有时间点/通道",parent=win)
+        if not reviewer:return
+        try:save_correction(folder,labels,reviewer);state["saved"]=True;status.set("复核已保存；使用汇总复核重新计算 Excel。")
+        except Exception as ex:messagebox.showerror("保存失败",str(ex),parent=win)
+    ttk.Button(bar,text="撤销",command=undo).pack(side="left");ttk.Button(bar,text="确认保存",command=confirm).pack(side="left")
+    canvas.bind("<Button-1>",click);canvas.bind("<Configure>",lambda ev:render());layer.trace_add("write",lambda *args:render())
+    render()
