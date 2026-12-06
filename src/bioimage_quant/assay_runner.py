@@ -157,6 +157,16 @@ def analyze_case(assay,case,settings,out,correction=None):
         write_json(out/"review_log.json",correction["audit"])
     tifffile.imwrite(out/"labels.tif",result.labels)
     Image.fromarray(visualize(image,result.labels,result.extra.get("positive_labels"))).save(out/"overlay.png")
+    if assay=="microglia":
+        overlay=visualize(image,result.labels)
+        overlay[result.extra["soma_labels"]>0]=[240,165,70]
+        overlay[result.extra["skeleton_labels"]>0]=[70,215,255]
+        Image.fromarray(overlay).save(out/"soma_skeleton_overlay.png")
+    if assay=="amyloid_spatial":
+        from .channel_display import composite
+        overlay=composite([image,iba1,cd68],colors=[(1,0,0),(0,1,0),(0,0,1)])
+        overlay[boundaries(result.labels)]=[255,255,255]
+        Image.fromarray(overlay).save(out/"marker_merge_overlay.png")
     table_csv(out/"objects.csv",result.objects)
     for k,v in result.extra.items():
         if isinstance(v,np.ndarray):
@@ -209,6 +219,12 @@ def run_job(config,output,progress=None,review_root=None):
         vals=[mean(r["metrics"][k] for r in subset) if complete and all(type(r["metrics"].get(k)) in (int,float) for r in subset) else None for k in numeric]
         rows.append([g,rep,expected,len(subset),complete]+vals)
     _table(wb.create_sheet("Replicates"),["group","replicate","expected","success","complete"]+["field_mean_"+k for k in numeric],rows)
+    if assay=="microglia":
+        from .neuro_reporting import sholl_sheets
+        sholl_sheets(wb,out,records,cases,settings)
+    if assay=="amyloid_spatial":
+        from .neuro_reporting import ring_sheets
+        ring_sheets(wb,out,records,cases,settings)
     _table(wb.create_sheet("Failures"),["group","replicate","field","error"],[[f[k] for k in ("group","replicate","field","error")] for f in failures])
     _table(wb.create_sheet("Notes"),["item","value"],[["status","Human-reviewed estimates; not validated." if review_root is not None else "Unreviewed research estimates; not validated."],["replicates","Independent biological repeats only; field means not pooled rates."],["missing","Incomplete repeats have blank means."],["methods","Actual parameters and source hashes in each case manifest."]])
     with (out/"results.xlsx").open("xb") as f:wb.save(f)

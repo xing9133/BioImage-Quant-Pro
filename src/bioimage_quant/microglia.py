@@ -64,23 +64,26 @@ def graph_metrics(skeleton):
     return {"skeleton_length_px":total,"branch_count":len(rows),"endpoint_count":sum(len(ns)==1 for ns in adj.values()),"junction_cluster_count":len(clusters),"isolated_skeleton_pixels":sum(not ns for ns in adj.values()),"junction_internal_length_px":core,"mean_branch_length_px":float(np.mean([r["length_px"] for r in rows])) if rows else None},rows,edges
 
 def sholl(edges,center,radii,valid_radius=math.inf):
-    """Count edge/circle intersections with half-open t in [0,1), deduplicate vertices."""
-    cy,cx=center;out=[]
+    """Distinct geometric segment-circle intersections; vectorized over edges."""
+    out=[]
+    if edges:
+        pairs=np.asarray(sorted(edges),dtype=np.float64)
+        p=pairs[:,0,:]-np.asarray(center)
+        v=pairs[:,1,:]-pairs[:,0,:]
+        aa=np.sum(v*v,axis=1);bb=2*np.sum(p*v,axis=1);base=np.sum(p*p,axis=1)
     for r in radii:
         r=float(r)
         if r>valid_radius:
             out.append({"radius_px":r,"intersections":None,"valid":False});continue
-        hits=set()
-        for a,b in edges:
-            p=np.array([a[0]-cy,a[1]-cx],float);v=np.array([b[0]-a[0],b[1]-a[1]],float)
-            aa=float(v@v);bb=2*float(p@v);cc=float(p@p)-r*r
-            disc=bb*bb-4*aa*cc
-            if disc< -1e-10:continue
-            for t in ((-bb-math.sqrt(max(0,disc)))/(2*aa),(-bb+math.sqrt(max(0,disc)))/(2*aa)):
-                if -1e-9<=t<=1+1e-9:
-                    q=p+min(1,max(0,t))*v
-                    hits.add(tuple(np.round(q,7)))
-        out.append({"radius_px":r,"intersections":len(hits),"valid":True})
+        if not edges:count=0
+        else:
+            disc=bb*bb-4*aa*(base-r*r)
+            root=np.sqrt(np.maximum(disc,0));hits=[]
+            for t in ((-bb-root)/(2*aa),(-bb+root)/(2*aa)):
+                ok=(disc>=-1e-10)&(t>=-1e-9)&(t<=1+1e-9)
+                if ok.any():hits.append(p[ok]+np.clip(t[ok],0,1)[:,None]*v[ok])
+            count=len(np.unique(np.round(np.concatenate(hits,axis=0),7),axis=0)) if hits else 0
+        out.append({"radius_px":r,"intersections":count,"valid":True})
     return out
 
 def box_metrics(mask,scales=(2,4,8,16,32,64)):
@@ -190,8 +193,8 @@ def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,se
         vals=[r[k] for r in eligible if r.get(k) is not None]
         m["complete_cell_mean_"+k]=float(np.mean(vals)) if vals else None
     curve=[]
+    ids={o["label"] for o in eligible}
     for r in range(sholl_step_px,sholl_max_px+1,sholl_step_px):
-        ids={o["label"] for o in eligible}
         vals=[q["intersections"] for q in sholl_rows if q["radius_px"]==r and q["cell_label"] in ids and q["valid"]]
-        curve.append({"radius_px":r,"valid_cells":len(vals),"mean_intersections":float(np.mean(vals)) if vals else None})
+        curve.append({"radius_px":r,"radius_um":r*pixel_size_um if pixel_size_um is not None else None,"valid_cells":len(vals),"mean_intersections":float(np.mean(vals)) if vals else None})
     return AssayOutput(labels,objects,m,{"threshold_raw":t,"soma_threshold_raw":soma_threshold if soma_labels is None else None,"soma_seed_source":source,"soma_radius_px":soma_radius,"min_area":min_area,"seed_distance":seed_distance,"sholl_step_px":sholl_step_px,"sholl_max_px":sholl_max_px,"pixel_size_um":pixel_size_um,"roi":list(roi),"graph_definition":"8-neighbor without orthogonal diagonal shortcuts; junction clusters; full-cell skeleton"},["2D morphology candidates, not a direct activation-state classification.","Soma seeds and touching cells require review; full-cell skeleton may include soma medial axes.","Sholl counts distinct geometric edge/circle crossings; valid radius excludes outside ROI. Box metrics are finite-scale grid estimates, not FracLac-equivalent."],{"roi":region,"soma_labels":soma_map,"skeleton_labels":skel_map,"branches":branches,"sholl":sholl_rows,"sholl_curve":curve,"box_metrics":box_rows})
