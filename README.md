@@ -1,6 +1,6 @@
 # BioImage Quant Pro 科研图像智能定量工作站
 
-**v0.3.0-dev — Stage 2 classical segmentation prototype. Research only; NOT validated for publication.**
+**v0.3.1-dev — Stage 2 classical segmentation prototype. Research only; NOT validated for publication.**
 
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
@@ -25,4 +25,18 @@ bioimage-quant input.png --output results/run01 --threshold 0.15 --min-area 20
 
 The purple-score baseline and connected-region count are NOT validated individual-cell counts. Calibrate blinded representative images and lock parameters. Do not compare incompatible calibration/acquisition or use images with annotations/scale bars inside ROI. No unpublished data in public repo.
 
-Stage 2 classical: select purple, Otsu (purple-score floor), local contrast, OpenCV HSV or LAB; optionally use marker Watershed. Default purple baseline unchanged. GUI, CLI, presets, review and Excel record selected algorithm. Local threshold can miss uniform interiors; compare masks before use. Max ROI pixels default 16 million; no silent quantitative downsampling. AI and napari are separate optional integrations under development. Multichannel, 3D, other assays, Windows EXE packaging and real-image validation pending. See docs/upstream-audit.md and docs/validation.md. No upstream source copied; license decision pending.
+Stage 2 classical: select purple, Otsu (purple-score floor), local contrast, OpenCV HSV or LAB; optionally use marker Watershed. Default purple baseline unchanged. GUI, CLI, presets, review and Excel record selected algorithm. Local threshold can miss uniform interiors; compare masks before use. Max ROI pixels default 16 million; no silent quantitative downsampling. Optional local-model Cellpose/StarDist adapters and napari editor are available as experimental commands; real model and interactive tests pending. Multichannel, 3D, other assays, Windows EXE packaging and real-image validation pending. See docs/upstream-audit.md and docs/validation.md. No upstream source copied; license decision pending.
+
+## Optional Stage 2 commands (experimental)
+Install each optional engine in a separate environment; do not install everything on a low-memory laptop. No weights bundled; only use trusted local models with verified redistribution/use rights. Cellpose requires a compatible local v4 model, CPU default; StarDist requires a single-channel grayscale TIFF and local model directory. AI output is separate from desktop batch review at this stage.
+```sh
+python -m pip install -e ".[cellpose]"
+bioimage-quant-advanced ai input.png --engine cellpose --model /path/to/trusted/model --output ai01
+python -m pip install -e ".[stardist]"
+bioimage-quant-advanced ai nuclei.tif --engine stardist --model /path/to/local/model_dir --output ai02
+python -m pip install -e ".[viewer]"
+bioimage-quant-napari /path/to/watershed_review --output /path/to/new_review
+bioimage-quant-advanced compare input.png --output comparison01
+bioimage-quant-advanced evaluate reference_labels.tif predicted_labels.tif
+```
+Compare optionally accepts --reference manual_labels.tif. Never infer biological accuracy from synthetic metrics. See docs/stage2.md.

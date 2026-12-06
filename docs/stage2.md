@@ -1,2 +1,9 @@
 # Stage 2 classical engine
 CPU-only OpenCV headless and scikit-image. Purple score is min(R,B)-G on normalized RGB; Otsu threshold is floored at user threshold; local uses local mean + offset and chromatic floor; HSV selects explicit OpenCV hue interval and saturation; LAB uses positive a* and nonpositive b*. None is universal. Parameters, effective thresholds, ROI, algorithm and versions are recorded. Watershed on distance map uses explicit seed spacing, ensures one seed per foreground component, removes small objects after splitting. Instance labels survive ROI, measurement, correction, undo, TIFF and reopen. A separate foreground brush creates new labels; use explicit label replacement for merge. Binary mode is backwards compatible. No real biological validation.
+
+## Stage 2.4–2.8
+- Cellpose adapter: explicit trusted local weights, CPU default, explicit CUDA availability, no automatic model downloads; model hash and device recorded. Requires separate environment. Actual model inference not yet verified.
+- StarDist adapter: local model directory with config and weights, CPU device only, explicit YX 8/16-bit TIFF, documented percentile normalization; model hashes. Actual inference not yet verified.
+- napari: optional independent Qt process opens verified Watershed result, editable labels, applies audited instance changes and exports new unconfirmed bundle. Actual interactive test pending.
+- Comparison: ten classical variants, masks/overlays, timing, optional manually annotated reference with foreground Dice/IoU and object matching F1. Separate AI CLI exports not yet integrated into desktop batch or review consolidation.
+- CPU benchmark: sequential synthetic 256/512/1024 images, execution time and Python traced allocations, not total RSS. No tiling for classical core yet; default ROI limit 16M pixels does not cap raw image decoding. AI dependency/weights and full Windows interactive testing remain release gates.
