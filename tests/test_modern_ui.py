@@ -19,7 +19,7 @@ def test_modern_start(tmp_path):
     root=tk.Tk()
     try:
         app=Workbench(root);root.update_idletasks();root.update()
-        assert len(app.nav_buttons)==22
+        assert len(app.nav_buttons)==23
         p=tmp_path/"demo.png";Image.fromarray(np.full((80,80,3),235,np.uint8)).save(p)
         app.cases=[{"group":"G1","replicate":"R1","field":"1","image":str(p)}];app.refresh();root.update()
         assert app.config()["cases"][0]["image"]==str(p)

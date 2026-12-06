@@ -85,3 +85,5 @@ V0.9.2 development: BBBC039-style native Otsu nuclear segmentation selectable in
 ImageJ real 50-image comparison passed (run 47669406402). Region/object matching higher for the BioImage reference configuration; count error lower for ImageJ Otsu/EDM. StarDist tensorflow-cpu version metadata fixed after initial inference result export failure. Re-run required before claiming successful acceptance.
 
 V0.9.3 adds 3 organelle/probe workbench modes: mitochondria (MitoTracker/TOM20 signal footprint, skeleton, branches and shape), puncta (LC3/lysosome etc candidate objects), ratio_image (JC-1 red/green corrected sums). Native channels, optional explicit cell masks, CPU, batch/review for mitochondrial/puncta labels. Ratio review requires ROI or cell-mask changes. Synthetic geometry tests only; no real MiNA cross-check yet. See docs/organelle.md.
+
+V0.9.3 also adds a generic single-channel functional probe ROI/cell intensity mode (MFI independent of threshold), and records named ratio direction presets JC-1 red/green, C11-BODIPY green/red, mt-Keima acidic/neutral excitation or custom. No automatic channel detection or biological specificity inference.

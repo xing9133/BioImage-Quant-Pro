@@ -78,7 +78,9 @@ def organelles(signal,threshold,background=0.,min_area=5,seed_distance=4,watersh
     if cells is not None:warnings.append("Only entirely contained structures are assigned to cells; ambiguous structures retained unassigned. Cell area fractions include intersecting signal pixels.")
     return AssayOutput(labels,rows,m,{"assay":assay,"threshold_raw":t,"background_raw":bg,"parameters":p.__dict__,"roi":list(roi),"cell_assignment":"full containment" if cells is not None else None},warnings,extra)
 
-def ratio_image(numerator,denominator,background_numerator=0.,background_denominator=0.,saturation_limit=.01,roi=None,exclude=None,cell_labels=None):
+def ratio_image(numerator,denominator,background_numerator=0.,background_denominator=0.,saturation_limit=.01,roi=None,exclude=None,cell_labels=None,probe="jc1"):
+    meanings={"jc1":"red aggregate / green monomer","c11_bodipy":"green oxidized / red reduced","mitokeima":"acidic-excitation / neutral-excitation","custom":"explicit numerator / denominator"}
+    if probe not in meanings:raise ValueError("Unknown probe ratio definition")
     a,b=map(_plane,(numerator,denominator))
     if a.shape!=b.shape:raise ValueError("Aligned same-shape channels required")
     ba,bb=_background(background_numerator,a),_background(background_denominator,b)
@@ -95,4 +97,27 @@ def ratio_image(numerator,denominator,background_numerator=0.,background_denomin
         for prop in regionprops(cells):
             sl=prop.slice;rows.append({"cell_label":int(prop.label),**quantify(a[sl],b[sl],cells[sl]==prop.label)})
         extra["per_cell"]=rows;m["supplied_cell_count"]=len(rows);m["valid_cell_ratio_count"]=sum(r["corrected_signal_ratio"] is not None for r in rows);m["mean_cell_corrected_signal_ratio"]=_mean(rows,"corrected_signal_ratio")
-    return AssayOutput(labels,rows,m,{"background_numerator_raw":ba,"background_denominator_raw":bb,"saturation_limit":saturation_limit,"roi":list(roi),"ratio_definition":"ratio of background-corrected sums over identical ROI/cell mask"},["For JC-1 choose red aggregate as numerator and green monomer as denominator. Relative ratio only, not absolute membrane potential. Use matched acquisition, controls and background; saturation flag only detects detector rails. Invalid denominator or saturation returns missing. For other probes verify assay-specific ratio direction."],extra)
+    return AssayOutput(labels,rows,m,{"background_numerator_raw":ba,"background_denominator_raw":bb,"saturation_limit":saturation_limit,"roi":list(roi),"probe":probe,"channel_order":meanings[probe],"ratio_definition":"ratio of background-corrected sums over identical ROI/cell mask"},["Channel order: "+meanings[probe]+". User must explicitly pair channels. Relative intensity ratio only, not absolute membrane potential, oxidation fraction, pH, or mitophagic flux. Use matched acquisition, controls and background; saturation flag only detects detector rails. Invalid denominator or saturation returns missing."],extra)
+
+
+def probe_intensity(signal,background=0.,threshold=None,roi=None,exclude=None,cell_labels=None,pixel_size_um=None):
+    """Unbiased ROI/cell native intensities, no threshold needed for MFI."""
+    signal=_plane(signal);bg=_background(background,signal)
+    t=_threshold(threshold,signal) if threshold is not None else None
+    region,roi=_region(signal.shape,roi,exclude);cells=_cells(cell_labels,region)
+    p=Parameters(pixel_size_um=pixel_size_um)
+    def quantify(a,mask):
+        m=intensity(a,mask,bg)
+        if t is not None:
+            n=int((mask&(a>=t)).sum());m.update(positive_area_px2=n,positive_area_percent=100*n/int(mask.sum()))
+            if p.pixel_size_um is not None:m["positive_area_um2"]=n*p.pixel_size_um**2
+        if p.pixel_size_um is not None:m["area_um2"]=m["area_px2"]*p.pixel_size_um**2
+        return m
+    m=quantify(signal,region);rows=[];extra={"roi":region};labels=region.astype(np.int32)
+    if cells is not None:
+        labels=cells
+        for prop in regionprops(cells):
+            sl=prop.slice;rows.append({"cell_label":int(prop.label),**quantify(signal[sl],cells[sl]==prop.label)})
+        extra["per_cell"]=rows
+        m.update(supplied_cell_count=len(rows),mean_cell_mfi_raw=_mean(rows,"mfi_raw"),mean_cell_ctcf=_mean(rows,"ctcf"),mean_cell_mfi_background_corrected=_mean(rows,"mfi_background_corrected"))
+    return AssayOutput(labels,rows,m,{"background_raw":bg,"threshold_raw":t,"roi":list(roi),"pixel_size_um":pixel_size_um},["Native signal from entire eligible ROI/cell, not threshold-selected MFI. Optional threshold controls only positive area. Fluorescent probes are assay-specific relative signals, not direct concentrations, ROS species, mitochondrial mass, lysosome pH or absolute membrane potential. Use acquisition controls, linear range and appropriate reference probe/normalization."],extra)

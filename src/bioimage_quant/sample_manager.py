@@ -7,7 +7,7 @@ from tkinter import ttk,filedialog,messagebox,simpledialog
 def columns(assay,settings):
     required={"ratio_image":["signal"],"edu":["signal"],"if":["signal"],"coloc":["signal"],"scratch_pair":["later"],"nc":["nuclei","cells"],"nc_auto":["nuclei","cell_marker"],"ihc_hscore":["cells"],"amyloid_spatial":["marker_IBA1","marker_CD68"]}.get(assay,[])
     if assay=="if_multi":required=["marker_"+k for k in settings["marker_settings"]]
-    optional={"mitochondria":["cells"],"puncta":["cells"],"ratio_image":["cells"],"microglia":["soma"],"bodipy":["cells"],"filipin":["cells"],"amyloid_spatial":["cells"]}.get(assay,[])
+    optional={"probe_intensity":["cells"],"mitochondria":["cells"],"puncta":["cells"],"ratio_image":["cells"],"microglia":["soma"],"bodipy":["cells"],"filipin":["cells"],"amyloid_spatial":["cells"]}.get(assay,[])
     return ["image",*required],[*optional,"exclude"]
 
 def validate(cases,assay,settings):

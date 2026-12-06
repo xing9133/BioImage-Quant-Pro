@@ -10,7 +10,8 @@ from .assay_review import open_editor
 DEFAULTS={
 "mitochondria":{"threshold":100,"background":0.,"min_area":5,"pixel_size_um":None},
 "puncta":{"threshold":100,"background":0.,"min_area":5,"watershed":False,"seed_distance":4,"pixel_size_um":None},
-"ratio_image":{"background_numerator":0.,"background_denominator":0.,"saturation_limit":.01},
+"probe_intensity":{"background":0.,"threshold":None,"pixel_size_um":None},
+"ratio_image":{"probe":"jc1","background_numerator":0.,"background_denominator":0.,"saturation_limit":.01},
 "golgi":{"threshold":100,"min_area":20,"pixel_size_um":None,"soma_x":None,"soma_y":None,"sholl_step_px":10,"sholl_max_px":100},
 "microglia":{"threshold":100,"soma_radius":3,"min_area":20,"seed_distance":12,"sholl_step_px":5,"sholl_max_px":50,"pixel_size_um":None},
 "abeta":{"threshold":100,"min_area":20,"background":0,"pixel_size_um":None},
