@@ -38,14 +38,14 @@ def export_review(review, destination):
             writer.writerows(objects)
         write_json(folder/"edit_log.json",review.audit)
         record={
-            "schema":1,"software_version":__version__,"algorithm":TranswellColor.algorithm,
+            "schema":1,"software_version":__version__,"algorithm":review.algorithm,"effective_parameters":review.effective_parameters,"label_mode":"instances" if review.instance_mode else "binary",
             "assay":"transwell","device":"cpu","utc":now(),"sample":asdict(review.sample),
             "source_sha256":review.source_sha256,"shape_yxc":list(review.image.shape),
             "dtype":str(review.image.dtype),"roi_xyxy_exclusive":list(review.roi),
             "parameters":asdict(review.params),"reviewed":review.reviewed,
             "initial_metrics":initial,"metrics":metrics,
-            "original_mask_sha256":mask_hash(review.original),"final_mask_sha256":mask_hash(review.mask),
-            "dependencies":{p:version(p) for p in ("numpy","scipy","Pillow","tifffile","openpyxl")},
+            "original_mask_sha256":review.state_hash(True),"final_mask_sha256":review.state_hash(),
+            "dependencies":{p:version(p) for p in ("numpy","scipy","Pillow","tifffile","openpyxl","scikit-image","opencv-python-headless")},
             "warnings":["Connected foreground regions are not validated individual cells.","Area fraction denominator is ROI area.","Manual edits are not subjected to automatic minimum-area filtering."],
             "outputs":{p.name:digest(p.read_bytes()) for p in sorted(folder.iterdir())}
         }
@@ -82,8 +82,8 @@ def write_workbook(path,records,failures,expected_samples):
     wb=Workbook()
     ws=wb.active
     ws.title="Fields"
-    _table(ws,["group","replicate","field","source","reviewed","source_sha256","roi","parameters"]+keys,
-           [[r["sample"][k] for k in ("group","replicate","field","path")]+[r["reviewed"],r["source_sha256"],json.dumps(r["roi_xyxy_exclusive"]),json.dumps(r["parameters"])]+[r["metrics"].get(k) for k in keys] for r in records])
+    _table(ws,["group","replicate","field","source","reviewed","source_sha256","roi","parameters","algorithm","effective_parameters"]+keys,
+           [[r["sample"][k] for k in ("group","replicate","field","path")]+[r["reviewed"],r["source_sha256"],json.dumps(r["roi_xyxy_exclusive"]),json.dumps(r["parameters"]),r["algorithm"],json.dumps(r.get("effective_parameters"))]+[r["metrics"].get(k) for k in keys] for r in records])
     expected={}
     for s in expected_samples:
         expected.setdefault((s.group,s.replicate),0)
@@ -136,7 +136,7 @@ def restore_review(bundle):
     from .core import Parameters
     bundle=Path(bundle)
     record=read_json(bundle/"manifest.json")
-    if record.get("schema")!=1 or record.get("assay")!="transwell" or record.get("algorithm")!=TranswellColor.algorithm:
+    if record.get("schema")!=1 or record.get("assay")!="transwell" :
         raise ValueError("Incompatible result bundle")
     required={"labels_original.tif","labels_final.tif","roi.tif","overlay.png","objects.csv","edit_log.json"}
     if set(record["outputs"])!=required:
@@ -145,6 +145,7 @@ def restore_review(bundle):
         if digest((bundle/name).read_bytes())!=expected:
             raise ValueError(f"Bundle hash mismatch: {name}")
     review=Review(Sample(**record["sample"]),Parameters(**record["parameters"]),tuple(record["roi_xyxy_exclusive"]))
+    if review.algorithm!=record["algorithm"]:raise ValueError("Algorithm mismatch")
     if review.source_sha256!=record["source_sha256"]:
         raise ValueError("Source image changed")
     original=tifffile.imread(bundle/"labels_original.tif")
@@ -155,12 +156,13 @@ def restore_review(bundle):
     if final.shape!=review.mask.shape or final.dtype.kind not in "iu" or np.any(final<0):
         raise ValueError("Invalid saved labels")
     review.mask=final>0
+    if review.instance_mode:review.label_state=final.astype(np.int32)
     if np.any(review.mask & ~review.region) or not np.array_equal(final,review.labels()):
         raise ValueError("Invalid final connected labels")
-    if mask_hash(review.original)!=record["original_mask_sha256"] or mask_hash(review.mask)!=record["final_mask_sha256"]:
+    if review.state_hash(True)!=record["original_mask_sha256"] or review.state_hash()!=record["final_mask_sha256"]:
         raise ValueError("Mask hash mismatch")
     review.audit=read_json(bundle/"edit_log.json")
-    current=mask_hash(review.original)
+    current=review.state_hash(True)
     for event in review.audit:
         if event["operation"]=="confirm_review":
             if event["mask_sha256"]!=current:
@@ -169,7 +171,7 @@ def restore_review(bundle):
             if event["before"]!=current:
                 raise ValueError("Broken edit history")
             current=event["after"]
-    if current!=mask_hash(review.mask):
+    if current!=review.state_hash():
         raise ValueError("Edit history does not match final mask")
     confirmed=bool(review.audit and review.audit[-1]["operation"]=="confirm_review")
     if record["reviewed"]!=confirmed:

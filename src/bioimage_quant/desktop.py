@@ -7,6 +7,7 @@ from pathlib import Path
 from datetime import datetime
 from PIL import Image, ImageTk
 from .core import Parameters
+from .segmentation import ENGINES
 from .workspace import Project, Sample, Review, load_preset, save_preset
 from .reporting import export_review, run_batch, restore_review, consolidate_reviewed
 
@@ -29,6 +30,14 @@ class Workbench:
         self.min_area=tk.StringVar(value="20")
         self.pixel=tk.StringVar(value="")
         self.radius=tk.StringVar(value="5")
+        self.engine=tk.StringVar(value="purple")
+        self.split=tk.BooleanVar(value=False)
+        self.seed=tk.StringVar(value="8")
+        self.local_window=tk.StringVar(value="31")
+        self.local_offset=tk.StringVar(value="0.02")
+        self.hue_low=tk.StringVar(value="125")
+        self.hue_high=tk.StringVar(value="179")
+        self.max_pixels=16000000
         self.mode=tk.StringVar(value="ROI")
         self.status=tk.StringVar(value="仅支持单帧RGB Transwell；连通区域计数尚未完成生物学验证。")
         self.show_overlay=tk.BooleanVar(value=True)
@@ -50,6 +59,12 @@ class Workbench:
         for label,var in [("阈值",self.threshold),("最小面积 px²",self.min_area),("μm/px (可空)",self.pixel),("画笔 px",self.radius)]:
             ttk.Label(settings,text=label).pack(side="left")
             ttk.Entry(settings,textvariable=var,width=7).pack(side="left",padx=4)
+        alg=ttk.Frame(right);alg.pack(fill="x",pady=3)
+        ttk.Label(alg,text="分割引擎").pack(side="left")
+        ttk.Combobox(alg,textvariable=self.engine,values=ENGINES,state="readonly",width=9).pack(side="left")
+        ttk.Checkbutton(alg,text="Watershed",variable=self.split).pack(side="left")
+        for name,var in [("种子间距",self.seed),("局部窗口",self.local_window),("偏移",self.local_offset),("H下限",self.hue_low),("H上限",self.hue_high)]:
+            ttk.Label(alg,text=name).pack(side="left");ttk.Entry(alg,textvariable=var,width=5).pack(side="left")
         tools=ttk.Frame(right); tools.pack(fill="x",pady=6)
         for label,action in [("预览分割",self.preview),("全图ROI",self.reset_roi),("撤销",self.undo),("确认复核",self.confirm),("导出当前",self.export),("打开复核",self.open_review),("汇总复核",self.consolidate)]:
             b=ttk.Button(tools,text=label,command=lambda fn=action:self.safe(fn))
@@ -72,9 +87,10 @@ class Workbench:
         try: fn()
         except Exception as e: messagebox.showerror("操作失败",str(e),parent=self.root)
     def params(self):
-        return Parameters(float(self.threshold.get()),int(self.min_area.get()),float(self.pixel.get()) if self.pixel.get().strip() else None)
+        return Parameters(float(self.threshold.get()),int(self.min_area.get()),float(self.pixel.get()) if self.pixel.get().strip() else None,self.engine.get(),self.split.get(),int(self.seed.get()),int(self.local_window.get()),float(self.local_offset.get()),int(self.hue_low.get()),int(self.hue_high.get()),self.max_pixels)
     def update_params(self,p):
         self.threshold.set(str(p.threshold)); self.min_area.set(str(p.min_area)); self.pixel.set("" if p.pixel_size_um is None else str(p.pixel_size_um))
+        self.engine.set(p.engine);self.split.set(p.watershed);self.seed.set(str(p.seed_distance));self.local_window.set(str(p.local_window));self.local_offset.set(str(p.local_offset));self.hue_low.set(str(p.hue_low));self.hue_high.set(str(p.hue_high));self.max_pixels=p.max_pixels
     def discard(self):
         return not (self.review and self.review.audit) or messagebox.askyesno("未保存校正","当前复核/校正可能尚未导出，是否继续并丢弃当前会话？",parent=self.root)
     def refresh(self):
@@ -163,7 +179,7 @@ class Workbench:
         sx,sy=dw/w,dh/h
         self.canvas.create_rectangle(ox+x0*sx,oy+y0*sy,ox+x1*sx,oy+y1*sy,outline="#ffff00",width=2)
         _,m=self.review.measure()
-        self.status.set(f"连通区域 {m['component_count']} | 阳性面积 {m['positive_area_px2']} px² | ROI占比 {m['positive_area_percent']:.2f}% | {'已复核' if self.review.reviewed else '未复核'} | 当前结果使用已预览参数")
+        self.status.set(f"分割对象 {m['component_count']} | 阳性面积 {m['positive_area_px2']} px² | ROI占比 {m['positive_area_percent']:.2f}% | {'已复核' if self.review.reviewed else '未复核'} | 当前结果使用已预览参数")
     def point(self,e):
         if not self.transform or not self.review:return None
         ox,oy,sx,sy=self.transform

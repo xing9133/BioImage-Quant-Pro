@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 from .core import Parameters, TranswellColor, measure_labels
+from .segmentation import algorithm_id, compact, boundaries
 from . import __version__
 
 def now():
@@ -77,13 +78,15 @@ class Project:
         return cls(tuple(Sample(**s) for s in data["samples"]))
 
 def save_preset(path, params):
-    write_json(path,{"schema":1,"assay":"transwell","algorithm":TranswellColor.algorithm,"parameters":asdict(params),"software_version":__version__})
+    write_json(path,{"schema":1,"assay":"transwell","algorithm":algorithm_id(params),"parameters":asdict(params),"software_version":__version__})
 
 def load_preset(path):
     data=read_json(path)
-    if data.get("schema") != 1 or data.get("assay") != "transwell" or data.get("algorithm") != TranswellColor.algorithm:
+    if data.get("schema") != 1 or data.get("assay") != "transwell":
         raise ValueError("Incompatible preset")
-    return Parameters(**data["parameters"])
+    params=Parameters(**data["parameters"])
+    if data.get("algorithm")!=algorithm_id(params):raise ValueError("Incompatible preset algorithm")
+    return params
 
 class Review:
     """Binary foreground correction; connected regions are not validated instances."""
@@ -101,9 +104,14 @@ class Review:
         self.region[y0:y1,x0:x1]=True
         # Run the area filter on the crop, not the entire field before clipping.
         result=TranswellColor().analyze(self.image[y0:y1,x0:x1],params)
-        self.original=np.zeros((h,w),bool)
-        self.original[y0:y1,x0:x1]=result.labels>0
+        self.algorithm=result.algorithm
+        self.effective_parameters=result.effective_parameters
+        self.original_labels=np.zeros((h,w),np.int32)
+        self.original_labels[y0:y1,x0:x1]=result.labels
+        self.label_state=self.original_labels.copy()
+        self.original=self.original_labels>0
         self.mask=self.original.copy()
+        self.instance_mode=params.watershed
         self.audit=[]
         self.undo_stack=[]
         self.reviewed=False
@@ -111,12 +119,20 @@ class Review:
         updated=np.asarray(updated,dtype=bool) & self.region
         if np.array_equal(updated,self.mask):
             return
-        self.undo_stack.append(self.mask.copy())
+        self.undo_stack.append(self.label_state.copy() if self.instance_mode else self.mask.copy())
         if len(self.undo_stack)>10:
             self.undo_stack.pop(0)
-        before=mask_hash(self.mask)
+        before=self.state_hash()
+        if self.instance_mode:
+            # Retain each original instance; split disconnected remnants and add new islands as distinct labels.
+            from skimage.measure import label
+            retained=np.where(updated,self.label_state,0)
+            out=label(retained,background=0,connectivity=2).astype(np.int32)
+            added=ndi.label(updated & ~self.mask,structure=np.ones((3,3),bool))[0]
+            out[added>0]=added[added>0]+int(out.max())
+            self.label_state=compact(out)
         self.mask=updated
-        self.audit.append({"utc":now(),"operation":operation,"details":details,"before":before,"after":mask_hash(self.mask)})
+        self.audit.append({"utc":now(),"operation":operation,"details":details,"before":before,"after":self.state_hash()})
         self.reviewed=False
     def brush(self,x,y,radius,add):
         if type(radius) is not int or radius<1 or radius>1000:
@@ -158,14 +174,34 @@ class Review:
             self._edit("delete_component",self.mask & (labels!=target),{"x":int(x),"y":int(y),"label":int(target)})
     def undo(self):
         if self.undo_stack:
-            before=mask_hash(self.mask)
-            self.mask=self.undo_stack.pop()
-            self.audit.append({"utc":now(),"operation":"undo","before":before,"after":mask_hash(self.mask)})
+            before=self.state_hash()
+            state=self.undo_stack.pop()
+            if self.instance_mode:
+                self.label_state=state;self.mask=state>0
+            else:self.mask=state
+            self.audit.append({"utc":now(),"operation":"undo","before":before,"after":self.state_hash()})
             self.reviewed=False
     def confirm(self):
         self.reviewed=True
-        self.audit.append({"utc":now(),"operation":"confirm_review","mask_sha256":mask_hash(self.mask)})
+        self.audit.append({"utc":now(),"operation":"confirm_review","mask_sha256":self.state_hash()})
+    def state_hash(self, original=False):
+        if self.instance_mode:return digest(np.ascontiguousarray(self.labels(original),dtype="<i4").tobytes())
+        return mask_hash(self.original if original else self.mask)
+    def replace_instances(self,labels,operation="external_labels"):
+        if not self.instance_mode:raise ValueError("Instance editing requires watershed mode")
+        labels=np.asarray(labels)
+        if labels.shape!=self.mask.shape or labels.dtype.kind not in "iu" or np.any(labels<0) or np.any((labels>0)&~self.region):
+            raise ValueError("Invalid labels or labels outside ROI")
+        from skimage.measure import label
+        updated=compact(label(labels,background=0,connectivity=2))
+        if np.array_equal(updated,self.label_state):return
+        before=self.state_hash()
+        self.undo_stack.append(self.label_state.copy())
+        self.undo_stack=self.undo_stack[-10:]
+        self.label_state=updated;self.mask=updated>0;self.reviewed=False
+        self.audit.append({"utc":now(),"operation":operation,"before":before,"after":self.state_hash()})
     def labels(self, original=False):
+        if self.instance_mode:return self.original_labels.copy() if original else self.label_state.copy()
         return ndi.label(self.original if original else self.mask, structure=np.ones((3,3),bool))[0].astype(np.int32)
     def measure(self,original=False):
         labels=self.labels(original)
@@ -176,6 +212,6 @@ class Review:
         return objects,metrics
     def overlay(self):
         image=self.image.copy()
-        edge=self.mask & ~ndi.binary_erosion(self.mask)
+        edge=boundaries(self.labels())
         image[edge]=[0,255,0]
         return image
