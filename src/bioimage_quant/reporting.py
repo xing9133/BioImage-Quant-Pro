@@ -1,0 +1,130 @@
+"""Write local result bundles, sequential batch runs and replicate-aware Excel."""
+from dataclasses import asdict
+from importlib.metadata import version
+from pathlib import Path
+import csv
+import json
+import shutil
+import tempfile
+from statistics import mean
+import numpy as np
+import tifffile
+from PIL import Image
+from openpyxl import Workbook
+from . import __version__
+from .core import TranswellColor
+from .workspace import Review, digest, mask_hash, now, write_json
+
+def export_review(review, destination):
+    destination=Path(destination)
+    if destination.exists():
+        raise FileExistsError(destination)
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    if digest(Path(review.sample.path).read_bytes())!=review.source_sha256:
+        raise ValueError("Source changed after analysis; reopen image")
+    objects,metrics=review.measure()
+    _,initial=review.measure(True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        folder=Path(tmp)/"bundle"
+        folder.mkdir()
+        tifffile.imwrite(folder/"labels_original.tif",review.labels(True))
+        tifffile.imwrite(folder/"labels_final.tif",review.labels())
+        tifffile.imwrite(folder/"roi.tif",review.region.astype(np.uint8))
+        Image.fromarray(review.overlay()).save(folder/"overlay.png")
+        fields=["label","area_px2"]+(["area_um2"] if review.params.pixel_size_um is not None else [])
+        with (folder/"objects.csv").open("w",newline="",encoding="utf-8") as f:
+            writer=csv.DictWriter(f,fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(objects)
+        write_json(folder/"edit_log.json",review.audit)
+        record={
+            "schema":1,"software_version":__version__,"algorithm":TranswellColor.algorithm,
+            "assay":"transwell","device":"cpu","utc":now(),"sample":asdict(review.sample),
+            "source_sha256":review.source_sha256,"shape_yxc":list(review.image.shape),
+            "dtype":str(review.image.dtype),"roi_xyxy_exclusive":list(review.roi),
+            "parameters":asdict(review.params),"reviewed":review.reviewed,
+            "initial_metrics":initial,"metrics":metrics,
+            "original_mask_sha256":mask_hash(review.original),"final_mask_sha256":mask_hash(review.mask),
+            "dependencies":{p:version(p) for p in ("numpy","scipy","Pillow","tifffile","openpyxl")},
+            "warnings":["Connected foreground regions are not validated individual cells.","Area fraction denominator is ROI area.","Manual edits are not subjected to automatic minimum-area filtering."],
+            "outputs":{p.name:digest(p.read_bytes()) for p in sorted(folder.iterdir())}
+        }
+        write_json(folder/"manifest.json",record)
+        # Reserve the destination without replacing an existing run.
+        destination.mkdir(exist_ok=False)
+        try:
+            for p in folder.iterdir():
+                shutil.move(str(p),destination/p.name)
+        except Exception:
+            shutil.rmtree(destination)
+            raise
+    return record
+
+def _table(sheet,headers,rows):
+    sheet.append(headers)
+    for row in rows:
+        sheet.append(row)
+        # Research labels and paths are literal data, never Excel formulas.
+        for cell in sheet[sheet.max_row]:
+            if isinstance(cell.value,str):
+                cell.data_type="s"
+    sheet.freeze_panes="A2"
+    sheet.auto_filter.ref=sheet.dimensions
+    for col in sheet.columns:
+        width=min(60,max(12,max(len(str(c.value or "")) for c in col)+2))
+        sheet.column_dimensions[col[0].column_letter].width=width
+
+def write_workbook(path,records,failures,expected_samples):
+    path=Path(path)
+    if path.exists():
+        raise FileExistsError(path)
+    keys=["component_count","positive_area_px2","positive_area_percent","positive_area_um2","roi_area_px2"]
+    wb=Workbook()
+    ws=wb.active
+    ws.title="Fields"
+    _table(ws,["group","replicate","field","source","reviewed","source_sha256","roi","parameters"]+keys,
+           [[r["sample"][k] for k in ("group","replicate","field","path")]+[r["reviewed"],r["source_sha256"],json.dumps(r["roi_xyxy_exclusive"]),json.dumps(r["parameters"])]+[r["metrics"].get(k) for k in keys] for r in records])
+    expected={}
+    for s in expected_samples:
+        expected.setdefault((s.group,s.replicate),0)
+        expected[s.group,s.replicate]+=1
+    grouped={}
+    for r in records:
+        s=r["sample"]
+        grouped.setdefault((s["group"],s["replicate"]),[]).append(r)
+    rows=[]
+    for (group,rep),n in sorted(expected.items()):
+        subset=grouped.get((group,rep),[])
+        complete=len(subset)==n
+        # Mean per field, not sum and not treating fields as independent n.
+        vals=[mean(r["metrics"][k] for r in subset) if complete and subset and all(r["metrics"].get(k) is not None for r in subset) else None for k in keys]
+        rows.append([group,rep,n,len(subset),complete,complete and all(r["reviewed"] for r in subset)]+vals)
+    _table(wb.create_sheet("Replicates"),["group","replicate","expected_fields","successful_fields","complete","all_reviewed"]+["field_mean_"+k for k in keys],rows)
+    _table(wb.create_sheet("Failures"),["group","replicate","field","source","error"],[[f["sample"][k] for k in ("group","replicate","field","path")]+[f["error"]] for f in failures])
+    _table(wb.create_sheet("Notes"),["item","definition"],[
+        ["status","Research prototype; no biological accuracy validation."],
+        ["replicate","One row per independent replicate; user must verify biological independence."],
+        ["field_mean","Unweighted mean across fields; not a pooled area fraction."],
+        ["incomplete","Incomplete replicate means intentionally left blank."],
+        ["reviewed","Automatic batch fields are unreviewed; do not imply human verification."],
+        ["count","Connected regions, not validated cell instances."],
+        ["units","Physical area only if pixel calibration was supplied."]
+    ])
+    with path.open("xb") as f:
+        wb.save(f)
+
+def run_batch(project,params,destination,progress=None):
+    destination=Path(destination)
+    destination.mkdir(parents=True,exist_ok=False)
+    records,failures=[],[]
+    for index,sample in enumerate(project.samples,1):
+        try:
+            review=Review(sample,params)
+            records.append(export_review(review,destination/f"field_{index:05d}"))
+        except Exception as exc:
+            failures.append({"sample":asdict(sample),"error":f"{type(exc).__name__}: {exc}"})
+        if progress:
+            progress(index,len(project.samples))
+    write_workbook(destination/"results.xlsx",records,failures,project.samples)
+    write_json(destination/"batch_log.json",{"utc":now(),"software_version":__version__,"parameters":asdict(params),"expected":len(project.samples),"successful":len(records),"failures":failures,"reviewed":False})
+    return records,failures
