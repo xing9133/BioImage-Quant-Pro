@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'benchmarks/ai_cpu_acceptance.py'
+      - 'src/bioimage_quant/ai.py'
       - '.github/workflows/optional-ai-cpu.yml'
 permissions:
   contents: read

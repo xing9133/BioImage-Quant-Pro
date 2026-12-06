@@ -52,4 +52,4 @@ def stardist_segment(image, model_dir, prob_threshold=.5, nms_threshold=.4, min_
     labels=compact(np.asarray(labels),min_area)
     if labels.shape!=image.shape:raise ValueError("Unexpected StarDist output shape")
     hashes={n:sha(path/n) for n in ("config.json","weights_best.h5","thresholds.json") if (path/n).is_file()}
-    return labels,{"engine":"stardist","version":version("stardist"),"tensorflow":version("tensorflow"),"device":"cpu","model_files":hashes,"prob_threshold":prob_threshold,"nms_threshold":nms_threshold,"min_area":min_area,"tiles":tiles,"normalization_percentiles":[1,99.8],"normalization_values":[float(lo),float(hi)]}
+    return labels,{"engine":"stardist","version":version("stardist"),"tensorflow":str(tf.__version__),"device":"cpu","model_files":hashes,"prob_threshold":prob_threshold,"nms_threshold":nms_threshold,"min_area":min_area,"tiles":tiles,"normalization_percentiles":[1,99.8],"normalization_values":[float(lo),float(hi)]}

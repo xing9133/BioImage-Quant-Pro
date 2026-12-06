@@ -81,3 +81,5 @@ V0.9.0 beta 1 engineering preview: per-user Inno Setup installer workflow (insta
 V0.9.1 development: real ImageJ 1.54p Otsu/EDM/ParticleAnalyzer comparison on BBBC039 official 50-image test set, previously evaluated. Optional AI CPU acceptance on predeclared BBBC039 smoke subset using upstream weights (not bundled). Results pending CI. Prior Beta 1 installer install/start/CPU/uninstall passed (run 47668278747).
 
 V0.9.2 development: BBBC039-style native Otsu nuclear segmentation selectable in EdU/IF/multichannel IF, with explicit ROI-only threshold and logged effective value. Fixed mode remains default; positive marker thresholds remain fixed. Reference preset factor .8, seed distance 14, min area 20, watershed enabled. Not a universal threshold or validation of positive marker classification.
+
+ImageJ real 50-image comparison passed (run 47669406402). Region/object matching higher for the BioImage reference configuration; count error lower for ImageJ Otsu/EDM. StarDist tensorflow-cpu version metadata fixed after initial inference result export failure. Re-run required before claiming successful acceptance.
