@@ -52,3 +52,30 @@ def test_preview_workflow(tmp_path):
         assert any(isinstance(w,tk.Toplevel) for w in root.winfo_children())
     finally:
         app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_sample_review_and_dashboard_windows(tmp_path):
+    import tkinter as tk
+    from bioimage_quant.modern_ui import Workbench
+    from bioimage_quant.demo_tasks import create_demo
+    from bioimage_quant.assay_runner import run_job
+    root=tk.Tk()
+    try:
+        app=Workbench(root);job=create_demo(tmp_path/"demo","transwell")
+        app.apply_job(job);root.update()
+        app.add();root.update()
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel))
+        assert win.title()=="样本与通道管理";win.destroy()
+        app.set_roi();root.update()
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel))
+        assert win.title()=="分析区域 ROI";win.destroy()
+        out=tmp_path/"result";run_job(job,out);app.bind_results(out);root.update()
+        app.review();root.update()
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel))
+        assert "人工复核" in win.title();win.destroy()
+        app.dashboard();root.update()
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel))
+        assert win.title()=="定量结果预览";win.destroy()
+    finally:
+        app.tmp.cleanup();root.destroy()

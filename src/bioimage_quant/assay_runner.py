@@ -87,6 +87,8 @@ def analyze_case(assay,case,settings,out,correction=None):
         e=read("exclude");exclude=e>0
     if "exclude" in config:raise ValueError("Use case.exclude path")
     config["exclude"]=exclude
+    if "roi" in case:
+        config["roi"]=case["roi"]
     if assay in ("transwell","colony"):
         image=read("image",True)
         p=Parameters(**config.pop("parameters",{}))

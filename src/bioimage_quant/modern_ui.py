@@ -134,6 +134,7 @@ class Workbench:
         ttk.Label(tools,text="图像工作区",style="Section.TLabel").pack(side="left")
         self.view=tk.StringVar(value="原图")
         box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","双图对照","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.show_view())
+        self.button(tools,"ROI",self.set_roi).pack(side="right",padx=3)
         ttk.Button(tools,text="适应窗口",command=self.fit).pack(side="right",padx=3)
         ttk.Button(tools,text="＋",width=3,command=lambda:self.change_zoom(1.25)).pack(side="right")
         ttk.Button(tools,text="−",width=3,command=lambda:self.change_zoom(.8)).pack(side="right")
@@ -164,6 +165,7 @@ class Workbench:
         self.formcanvas.bind("<Leave>",lambda e:self.formcanvas.unbind_all("<MouseWheel>"))
         self.button(params,"恢复默认参数",self.reset).grid(row=3,column=0,sticky="ew",pady=(8,3))
         self.button(params,"打开结果目录",self.open_output).grid(row=4,column=0,sticky="ew")
+        self.button(params,"结果仪表盘",self.dashboard).grid(row=5,column=0,sticky="ew",pady=(4,0))
         foot=ttk.Frame(main);foot.grid(row=3,column=0,sticky="ew",pady=(10,0));foot.columnconfigure(0,weight=1)
         ttk.Label(foot,textvariable=self.status,wraplength=760).grid(row=0,column=0,sticky="w")
         ttk.Progressbar(foot,variable=self.progress,maximum=100,length=160).grid(row=0,column=1,sticky="e")
@@ -297,7 +299,7 @@ class Workbench:
     def show_view(self):
         i=self.selected()
         if i is None:return
-        c=self.cases[i];folder=self.preview_dir if self.preview_index==i else self.output_map.get(i)
+        c=self.cases[i];folder=self.preview_dir if self.preview_index==i and self.preview_dir else self.output_map.get(i)
         mode=self.view.get()
         if mode=="原图":
             a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
@@ -382,6 +384,20 @@ class Workbench:
         d=json.loads((self.result_dir/"job.json").read_text(encoding="utf-8"))
         p=filedialog.askdirectory(parent=self.root,title="选择复核汇总保存位置")
         if p:self.start(d,Path(p)/datetime.now().strftime("reviewed_%Y%m%d_%H%M%S_%f"),"reviewed",self.result_dir)
+    def set_roi(self):
+        i=self.selected()
+        if i is None:raise ValueError("请选择样本")
+        c=self.cases[i];a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
+        image=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
+        from .roi_ui import open_roi
+        def apply(box):
+            # Explicit None overrides an imported global ROI for this case.
+            c["roi"]=box;self.result_dir=None;self.output_map={};self.preview_dir=None;self.refresh();self.status.set("ROI已修改 · 必须重新预览和分析")
+        open_roi(self.root,image,c.get("roi",self.config()["settings"].get("roi")),apply)
+    def dashboard(self):
+        if not self.result_dir:raise ValueError("请先运行批量分析或载入结果")
+        from .dashboard import open_dashboard
+        open_dashboard(self.root,self.result_dir)
     def open_output(self):
         if not self.result_dir:raise ValueError("尚无分析结果")
         import sys,os,subprocess
