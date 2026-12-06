@@ -11,6 +11,8 @@ on:
       - 'src/bioimage_quant/assay_review.py'
       - 'src/bioimage_quant/sample_manager.py'
       - 'src/bioimage_quant/help_center.py'
+      - 'packaging/windows-preview.iss'
+      - 'src/bioimage_quant/reference_validation.py'
 permissions:
   contents: read
 jobs:
@@ -49,12 +51,44 @@ jobs:
           Copy-Item "docs/使用手册.md" dist/BioImageQuantPro/USER-GUIDE-ZH.md
           Compress-Archive -Path dist/BioImageQuantPro -DestinationPath BioImageQuantPro-Windows-Preview.zip
           Get-FileHash BioImageQuantPro-Windows-Preview.zip -Algorithm SHA256 | Format-List | Out-File package-sha256.txt
+      - name: Build and smoke-test per-user installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+          & $iscc packaging/windows-preview.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
+          $target=Join-Path $env:RUNNER_TEMP "BioImageInstalledPreview"
+          $setup=Start-Process -FilePath "$PWD\dist-installer\BioImageQuantPro-Setup-Preview.exe" -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART",("`"/DIR=$target`"")) -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw "Installer execution failed" }
+          $report=Join-Path $PWD "installed-self-test.json"
+          $proc=Start-Process -FilePath "$target\BioImageQuantPro.exe" -ArgumentList @("--self-test", "`"$report`"") -PassThru
+          if (-not $proc.WaitForExit(120000)) { Stop-Process -Id $proc.Id -Force; throw "Installed self-test timed out" }
+          if (!(Test-Path $report) -or $proc.ExitCode -ne 0) { throw "Installed self-test failed" }
+          Get-Content $report
+          if ((Get-Content $report | ConvertFrom-Json).status -ne "pass") { throw "Installed smoke failed" }
+          $uninstall=Get-ChildItem "$target\unins*.exe" | Select-Object -First 1
+          if (!$uninstall) { throw "Uninstaller missing" }
+          $u=Start-Process -FilePath $uninstall.FullName -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART") -PassThru -Wait
+          if ($u.ExitCode -ne 0 -or (Test-Path "$target\BioImageQuantPro.exe")) { throw "Uninstall failed" }
+          Get-FileHash dist-installer/BioImageQuantPro-Setup-Preview.exe -Algorithm SHA256 | Format-List | Out-File installer-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-preview
+          path: |
+            dist-installer/BioImageQuantPro-Setup-Preview.exe
+            installer-sha256.txt
+            installed-self-test.json
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: frozen-self-test
           path: frozen-self-test.json
-      - uses: actions/upload-artifact@v4
+      - if: always()
+        uses: actions/upload-artifact@v4
         with:
           name: windows-portable-preview
           path: |

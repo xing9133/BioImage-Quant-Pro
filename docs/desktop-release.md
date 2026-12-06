@@ -12,3 +12,5 @@ V0.8.7 consolidates planned 0.8.5–0.8.7 UX prototypes: original icons, collaps
 V0.8.8 adds rectangular per-case ROI (overrides global ROI, including explicit null for full image) and a read-only independent replicate dashboard. ROI modification invalidates current batch mapping; original source files unchanged. No polygon ROI, inferential tests, or new biological validation. Actual GUI smoke opens sample/ROI/review/dashboard windows; Windows scaling acceptance still pending.
 
 V0.8.9: offline Chinese help and documentation, contextual error guidance retaining technical details, compact-window GUI smoke. Windows real-machine scaling acceptance still pending.
+
+V0.9.0b1: installer workflow with per-user install and uninstall checks on CI; unsigned engineering preview only. Installer uses English wizard for now; app retains Chinese UI. Local reference validation measures independent-repeat ICC(A,1), bias, MAE, MAPE and Bland–Altman limits; optional instance masks Dice/F1. Actual new real assay validation remains pending.

@@ -75,3 +75,5 @@ V0.8.7: original toolbar icons, collapsible navigation, editable sample/channel 
 V0.8.8: per-field rectangular ROI selection on original pixels, source-preserving reanalysis, read-only replicate dot plot and descriptive group summaries with missingness. No inferential statistics; polygon ROI and integrated live preview remain pending.
 
 V0.8.9 adds offline Chinese help (F1), contextual error guidance, reduced toolbar/row spacing and a compact-window GUI smoke test. See docs/使用手册.md. Research preview, not a validated public release.
+
+V0.9.0 beta 1 engineering preview: per-user Inno Setup installer workflow (install, frozen GUI/CPU smoke, uninstall), local reference CSV validation CLI. Example: bioimage-quant-validate job.json reference.csv --metric object_count --output validation01. Reference columns group,replicate,field,value[,mask]. Independent replicate agreement, field mask evaluation, no automatic approval. See docs/validation-plan.md. No public release authorization.
