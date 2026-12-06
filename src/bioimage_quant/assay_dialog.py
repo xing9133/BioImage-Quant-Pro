@@ -8,6 +8,9 @@ from .assay_runner import run_job
 from .assay_review import open_editor
 
 DEFAULTS={
+"microglia":{"threshold":100,"soma_radius":3,"min_area":20,"seed_distance":12,"sholl_step_px":5,"sholl_max_px":50,"pixel_size_um":None},
+"abeta":{"threshold":100,"min_area":20,"background":0,"pixel_size_um":None},
+"amyloid_spatial":{"abeta_threshold":100,"iba1_threshold":100,"cd68_threshold":100,"ring_width_px":10,"ring_count":3,"min_plaque_area":20,"pixel_size_um":None},
 "ihc":{"dab_threshold":.2,"tissue_od_threshold":.12},
 "ihc_hscore":{"thresholds":[.1,.3,.6]},
 "oil_red_o":{"hue_high":12,"hue_low":165,"saturation_min":.25,"red_excess_min":.08,"min_area":10},
@@ -25,7 +28,7 @@ DEFAULTS={
 "edu":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"min_area":20,"seed_distance":8,"watershed":True,"pixel_size_um":None}}
 
 def open_dialog(parent):
-    win=tk.Toplevel(parent);win.title("Stage 3–5 常规实验、荧光及组织染色 | CPU")
+    win=tk.Toplevel(parent);win.title("Stage 3–7 科研图像定量 | CPU")
     win.geometry("900x650")
     assay=tk.StringVar(value="transwell");status=tk.StringVar(value="选择实验，填写设置和样本配对。所有结果未复核。")
     bar=ttk.Frame(win);bar.pack(fill="x")
@@ -36,6 +39,7 @@ def open_dialog(parent):
         case={"group":"G1","replicate":"R1","field":"1","image":"REPLACE_WITH_LOCAL_PATH"}
         if assay.get() in ("edu","if","coloc"):case["signal"]="REPLACE_WITH_SIGNAL_CHANNEL"
         if assay.get()=="if_multi":case.update(marker_MarkerA="REPLACE_WITH_MARKER_A",marker_MarkerB="REPLACE_WITH_MARKER_B")
+        if assay.get()=="amyloid_spatial":case.update(marker_IBA1="REPLACE_WITH_IBA1",marker_CD68="REPLACE_WITH_CD68")
         if assay.get()=="ihc_hscore":case["cells"]="REPLACE_WITH_CELL_LABELS"
         if assay.get()=="nc_auto":case.update(nuclei="REPLACE_WITH_DAPI",cell_marker="REPLACE_WITH_CELL_MARKER")
         if assay.get()=="nc":case.update(nuclei="REPLACE_WITH_NUCLEAR_LABELS",cells="REPLACE_WITH_CELL_LABELS")
@@ -62,6 +66,19 @@ def open_dialog(parent):
                     q=filedialog.askopenfilename(parent=win,title="配对 EdU: "+Path(path).name)
                     if not q:return
                     c["signal"]=str(Path(q).resolve())
+                if data["assay"]=="microglia" and messagebox.askyesno("胞体标签","是否提供已标注的独立胞体标签？",parent=win):
+                    q=filedialog.askopenfilename(parent=win,title="选择胞体标签TIFF")
+                    if not q:return
+                    c["soma"]=str(Path(q).resolve())
+                if data["assay"]=="amyloid_spatial":
+                    for key in ("marker_IBA1","marker_CD68"):
+                        q=filedialog.askopenfilename(parent=win,title="选择 "+key)
+                        if not q:return
+                        c[key]=str(Path(q).resolve())
+                    if messagebox.askyesno("细胞标签","是否提供已验证的独立细胞标签？",parent=win):
+                        q=filedialog.askopenfilename(parent=win,title="选择细胞标签TIFF")
+                        if not q:return
+                        c["cells"]=str(Path(q).resolve())
                 if data["assay"]=="if_multi":
                     for name in data["settings"]["marker_settings"]:
                         q=filedialog.askopenfilename(parent=win,title="选择 "+name+": "+Path(path).name)

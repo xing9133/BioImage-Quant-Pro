@@ -14,6 +14,8 @@ from .cell_assays import stained,scratch,closure,edu
 from .fluorescence import immunofluorescence,colocalization,nuclear_cytoplasmic,multichannel_if,nc_auto
 from .histology import ihc,ihc_hscore,oil_red_o
 from .lipid import lipid_fluorescence
+from .microglia import morphology
+from .neuro_spatial import plaques,spatial_amyloid
 from .workspace import digest,write_json,now
 from .reporting import _table
 from .segmentation import boundaries
@@ -65,7 +67,7 @@ def visualize(image,labels,positive=None):
     return rgb
 
 def methods(assay,effective):
-    descriptions={"ihc":"Two-stain nonnegative H/DAB optical-density unmixing and tissue-normalized DAB positive area, integrated and average OD.","ihc_hscore":"Mean DAB OD in supplied cell masks classified into four intensity grades; H-score weighted 0–300.","oil_red_o":"Red HSV and red-excess thresholds in the analysis ROI.","bodipy":"Native fluorescence threshold and candidate droplet measurement, optional cell-label assignment.","filipin":"Native fluorescence intensity and positive area, optional cell-mask measurements.","nc_auto":"Marker-constrained nuclear-seeded watershed candidate cell masks and nuclear/cytoplasmic intensity ratio.","if_multi":"Shared nuclear masks with native-intensity per-marker fluorescence and pairwise nuclear co-positivity.","if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
+    descriptions={"microglia":"IBA1 foreground and soma-seeded watershed candidates; calibrated pixel-graph skeleton, branch topology, Sholl and finite-scale box descriptors.","abeta":"Thresholded Aβ plaque candidates, area, size and native fluorescence.","amyloid_spatial":"Registered Aβ/IBA1/CD68 positive masks, 2D overlap and nearest-plaque disjoint distance shells.","ihc":"Two-stain nonnegative H/DAB optical-density unmixing and tissue-normalized DAB positive area, integrated and average OD.","ihc_hscore":"Mean DAB OD in supplied cell masks classified into four intensity grades; H-score weighted 0–300.","oil_red_o":"Red HSV and red-excess thresholds in the analysis ROI.","bodipy":"Native fluorescence threshold and candidate droplet measurement, optional cell-label assignment.","filipin":"Native fluorescence intensity and positive area, optional cell-mask measurements.","nc_auto":"Marker-constrained nuclear-seeded watershed candidate cell masks and nuclear/cytoplasmic intensity ratio.","if_multi":"Shared nuclear masks with native-intensity per-marker fluorescence and pairwise nuclear co-positivity.","if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
 def analyze_case(assay,case,settings,out,correction=None):
@@ -127,6 +129,16 @@ def analyze_case(assay,case,settings,out,correction=None):
     elif assay in ("bodipy","filipin"):
         image=read("image");cells=read("cells") if case.get("cells") else None
         result=lipid_fluorescence(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels"),**config)
+    elif assay=="microglia":
+        image=read("image");soma=read("soma") if case.get("soma") else None
+        result=morphology(image,soma_labels=soma,corrected_labels=overrides.get("labels"),**config)
+    elif assay=="abeta":
+        image=read("image")
+        result=plaques(image,corrected_labels=overrides.get("labels"),**config)
+    elif assay=="amyloid_spatial":
+        image=read("image");iba1=read("marker_IBA1");cd68=read("marker_CD68")
+        cells=read("cells") if case.get("cells") else None
+        result=spatial_amyloid(image,iba1,cd68,cell_labels=cells,corrected_labels=overrides.get("labels"),**config)
     elif assay=="nc_auto":
         if correction is not None:raise ValueError("Review paired compartment masks separately")
         image=read("image");dapi=read("nuclei");marker=read("cell_marker")
@@ -150,8 +162,8 @@ def analyze_case(assay,case,settings,out,correction=None):
         if isinstance(v,np.ndarray):
             if k.endswith("overlay"):Image.fromarray(v).save(out/(k+".png"))
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
-        elif k=="per_cell":table_csv(out/"per_cell.csv",v)
-        else:write_json(out/(k+".json"),v)
+        elif k in ("per_cell","branches","sholl","sholl_curve","box_metrics","plaque_rings"):table_csv(out/(k+".csv"),v)
+        else:write_json(out/(k+".json"),native(v))
     report={"schema":1,"assay":assay,"algorithm":assay+"-cpu-v1","software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":native(result.effective),"metrics":native(result.metrics),"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
     method=methods(assay,result.effective)
     if correction is not None:
@@ -165,7 +177,7 @@ def analyze_case(assay,case,settings,out,correction=None):
 def run_job(config,output,progress=None,review_root=None):
     if config.get("schema")!=1:raise ValueError("Unsupported job schema")
     assay=config["assay"];settings=config["settings"];cases=config["cases"]
-    if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc","if_multi","ihc","ihc_hscore","oil_red_o","bodipy","filipin","nc_auto") or not cases:raise ValueError("Unknown assay or empty job")
+    if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc","if_multi","ihc","ihc_hscore","oil_red_o","bodipy","filipin","nc_auto","microglia","abeta","amyloid_spatial") or not cases:raise ValueError("Unknown assay or empty job")
     keys=set();reps={};paths=set()
     for c in cases:
         for k in ("group","replicate","field","image"):

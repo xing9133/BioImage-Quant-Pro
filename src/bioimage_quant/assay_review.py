@@ -79,7 +79,7 @@ def open_editor(parent,folder):
     signal=source_image("signal") if r["assay"] in ("edu","if") else None
     markers={k:source_image(k) for k in r["sources"] if k.startswith("marker_")}
     win=tk.Toplevel(parent);win.title("人工复核 | "+r["assay"]);win.geometry("1050x760")
-    layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False);marker=tk.StringVar(value="DAPI")
+    layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False);marker=tk.StringVar(value="Primary")
     bar=ttk.Frame(win);bar.pack(fill="x")
     ttk.Combobox(bar,textvariable=layer,values=names,state="readonly",width=15).pack(side="left")
     for name,val in [("擦除","erase"),("画笔","paint"),("删除对象","delete"),("拾取标签","pick")]:
@@ -87,7 +87,7 @@ def open_editor(parent,folder):
     ttk.Label(bar,text="半径").pack(side="left");ttk.Spinbox(bar,from_=1,to=200,textvariable=radius,width=5).pack(side="left")
     ttk.Label(bar,text="标签ID").pack(side="left");ttk.Entry(bar,textvariable=chosen,width=6).pack(side="left")
     if signal is not None:ttk.Checkbutton(bar,text="EdU信号",variable=show_signal,command=lambda:render()).pack(side="left")
-    if markers:ttk.Combobox(bar,textvariable=marker,values=["DAPI","Merge",*markers],state="readonly",width=16).pack(side="left")
+    if markers:ttk.Combobox(bar,textvariable=marker,values=["Primary","Merge",*markers],state="readonly",width=16).pack(side="left")
     canvas=tk.Canvas(win,bg="#222");canvas.pack(fill="both",expand=True)
     ttk.Label(win,textvariable=status).pack(fill="x")
     state={"photo":None,"transform":None,"undo":[],"saved":False}

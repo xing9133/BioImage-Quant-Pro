@@ -1,6 +1,6 @@
 # BioImage Quant Pro 科研图像智能定量工作站
 
-**v0.6.1-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
+**v0.7.0-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
 
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
@@ -55,3 +55,5 @@ Stage 4.5 if_multi: 1–8 explicit registered nuclear-marker channels, shared nu
 Stage 5: ihc (H/DAB OD + tissue ROI), ihc_hscore (external cell masks), oil_red_o (red color ROI), bodipy/filipin (native fluorescence, optional cell labels). nc_auto uses a separate contiguous cell-body marker and DAPI seeded watershed; inspect candidate labels before use. All CPU. See docs/stage5.md. No real tissue/lipid validation or clinical use.
 
 V0.6.1: bounded pointwise stain-unmixing temporary buffers, numeric scalar normalization in Excel/JSON, official BBBC039 split nucleus benchmark (validation selection, test evaluation). Workflow results pending verification. Not a whole-cell or protein-positive validation.
+
+Stage 6–7: microglia (IBA1 + optional soma label TIFF, skeleton graph, morphology, Sholl); abeta (plaque candidate counts, area, fluorescence); amyloid_spatial (Aβ + marker_IBA1 + marker_CD68, optional cell labels, 2D overlap and disjoint plaque-neighborhood rings). CPU, explicit registration and native thresholds. Cell/plaque label correction recomputes results; marker threshold edits require new job. See docs/stage6-7.md. No biological validation or activation/uptake inference.
