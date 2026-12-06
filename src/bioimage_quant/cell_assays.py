@@ -100,7 +100,7 @@ def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max
     if exclude is not None and p.engine in ("otsu","local"):warnings.append("Adaptive threshold calculated on rectangular ROI, including excluded pixels; exclusions applied before object labeling.")
     return AssayOutput(labels,objects,m,{"assay":assay,"parameters":asdict(p),"effective_threshold":used,"roi":list(roi),"max_area":max_area,"min_circularity":min_circularity,"max_circularity":max_circularity,"plated_cells":plated_cells},warnings,{"roi":region,"rejected_mask":removed,"rejected_objects":rejected})
 
-def scratch(image,threshold,window=15,closing=3,orientation="vertical",roi=None,exclude=None,pixel_size_um=None,corrected_labels=None):
+def scratch(image,threshold,window=15,closing=3,orientation="vertical",roi=None,exclude=None,pixel_size_um=None,corrected_labels=None,mode="fixed",factor=1.):
     image=_plane(image)
     if not math.isfinite(threshold) or not 0<=threshold<=1:raise ValueError("Texture threshold in normalized intensity units, 0-1")
     if type(window) is not int or window<3 or window>201 or window%2!=1 or type(closing) is not int or not 0<=closing<=50:raise ValueError("Invalid texture window/closing")
@@ -123,17 +123,23 @@ def scratch(image,threshold,window=15,closing=3,orientation="vertical",roi=None,
     chosen=int(candidates[np.argmax(counts[candidates])]) if candidates.size else 0
     gap=np.zeros(image.shape,bool)
     if chosen:gap[y0:y1,x0:x1]=labels==chosen
+    adaptive_info=None
+    if mode!="fixed":
+        from .scratch_adaptive import adaptive_gap
+        gap,adaptive_info=adaptive_gap(image,mode,window,factor,closing,roi,exclude)
+        chosen=int(gap.any())
     if corrected_labels is not None:gap=checked_labels(corrected_labels,region,binary=True)>0
     out=gap.astype(np.int32)
     widths=gap[y0:y1,x0:x1].sum(axis=1 if orientation=="vertical" else 0)
     eligible=valid.any(axis=1 if orientation=="vertical" else 0)
     widths=widths[eligible]
     warnings=["Low-texture central gap is a candidate, not a validated wound. Inspect detached cells, offset/rotated scratches and focus."]
-    if not chosen:warnings.append("No central candidate; zero could mean closure or detection failure.")
+    if mode!="fixed":warnings[0]="Adaptive texture candidate; visually verify wound, focus and detached cells."
+    if not chosen:warnings.append("No candidate; zero could mean closure or detection failure.")
     if gap.sum()/region.sum()>.9:warnings.append("Over 90% of ROI classified as wound; inspect focus/threshold.")
     m={"wound_area_px2":int(gap.sum()),"roi_area_px2":int(region.sum()),"wound_area_percent":100*gap.sum()/region.sum(),"mean_width_px":float(widths.mean()),"median_width_px":float(np.median(widths)),"candidate_found":bool(chosen)}
     if pixel_size_um is not None:m.update({"wound_area_um2":m["wound_area_px2"]*pixel_size_um**2,"mean_width_um":m["mean_width_px"]*pixel_size_um})
-    return AssayOutput(out,[{"scanline_index":int(i),"width_px":int(w)} for i,w in zip(np.flatnonzero(eligible),widths)],m,{"threshold":threshold,"window_px":window,"closing_iterations":closing,"orientation":orientation,"roi":list(roi),"pixel_size_um":pixel_size_um,"bit_depth":image.dtype.itemsize*8},warnings,{"roi":region})
+    return AssayOutput(out,[{"scanline_index":int(i),"width_px":int(w)} for i,w in zip(np.flatnonzero(eligible),widths)],m,{"threshold":threshold,"window_px":window,"closing_iterations":closing,"orientation":orientation,"roi":list(roi),"pixel_size_um":pixel_size_um,"bit_depth":image.dtype.itemsize*8,"mode":mode,"factor":factor},warnings,{"roi":region,"adaptive_info":adaptive_info})
 
 def closure(initial,later,elapsed_hours):
     if not math.isfinite(elapsed_hours) or elapsed_hours<=0:raise ValueError("Positive elapsed hours required")

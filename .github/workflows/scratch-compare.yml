@@ -1,0 +1,28 @@
+name: Scratch cross-dataset comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'benchmarks/scratch_compare.py'
+      - 'src/bioimage_quant/scratch_adaptive.py'
+      - '.github/workflows/scratch-compare.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e .
+      - run: python benchmarks/scratch_compare.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scratch-cross-dataset-report
+          path: scratch_compare.json
