@@ -9,6 +9,7 @@ from PIL import Image, ImageTk
 from .core import Parameters
 from .segmentation import ENGINES
 from .advanced_cli import compare
+from .assay_dialog import open_dialog
 from .workspace import Project, Sample, Review, load_preset, save_preset
 from .reporting import export_review, run_batch, restore_review, consolidate_reviewed
 
@@ -44,7 +45,7 @@ class Workbench:
         self.show_overlay=tk.BooleanVar(value=True)
         toolbar=ttk.Frame(root,padding=6); toolbar.pack(fill="x")
         self.buttons=[]
-        for label,action in [("添加图片",self.add),("编辑分组",self.edit),("移除选中",self.remove),("打开项目",self.open_project),("保存项目",self.save_project),("载入参数",self.open_preset),("保存参数",self.save_preset),("批量分析",self.batch),("算法比较",self.compare_algorithms)]:
+        for label,action in [("添加图片",self.add),("编辑分组",self.edit),("移除选中",self.remove),("打开项目",self.open_project),("保存项目",self.save_project),("载入参数",self.open_preset),("保存参数",self.save_preset),("批量分析",self.batch),("算法比较",self.compare_algorithms),("常规实验",lambda:open_dialog(self.root))]:
             b=ttk.Button(toolbar,text=label,command=lambda fn=action:self.safe(fn))
             b.pack(side="left",padx=2); self.buttons.append(b)
         panel=ttk.Panedwindow(root,orient="horizontal"); panel.pack(fill="both",expand=True)

@@ -1,0 +1,145 @@
+"""Versioned local assay jobs, per-case bundles and replicate-aware Excel."""
+import argparse,csv,json,io
+from pathlib import Path
+from dataclasses import asdict
+from statistics import mean
+from importlib.metadata import version
+import numpy as np
+from PIL import Image
+import tifffile
+from openpyxl import Workbook
+from . import __version__
+from .core import Parameters
+from .cell_assays import stained,scratch,closure,edu
+from .workspace import digest,write_json,now
+from .reporting import _table
+from .segmentation import boundaries
+
+def load_plane(path):
+    raw=Path(path).read_bytes()
+    if Path(path).suffix.lower() in (".tif",".tiff"):
+        with tifffile.TiffFile(io.BytesIO(raw)) as f:
+            if len(f.series)!=1 or f.series[0].axes!="YX":raise ValueError("Require explicit single YX TIFF series")
+            a=f.series[0].asarray()
+    else:
+        with Image.open(io.BytesIO(raw)) as im:
+            if getattr(im,"n_frames",1)!=1 or im.mode!="L":raise ValueError("Require grayscale PNG or native YX TIFF")
+            a=np.array(im)
+    return a,digest(raw)
+
+def load_rgb_local(path):
+    raw=Path(path).read_bytes()
+    with Image.open(io.BytesIO(raw)) as im:
+        if im.mode!="RGB" or getattr(im,"n_frames",1)!=1:raise ValueError("Require single RGB image")
+        return np.array(im),digest(raw)
+
+def table_csv(path,rows):
+    keys=list(dict.fromkeys(k for row in rows for k in row))
+    with path.open("x",encoding="utf-8",newline="") as f:
+        if keys:
+            writer=csv.DictWriter(f,fieldnames=keys);writer.writeheader();writer.writerows(rows)
+        else:f.write("no_objects\n")
+
+def visualize(image,labels,positive=None):
+    if image.ndim==2:
+        # Display only; native intensities retained in measurement.
+        a=image.astype(float);lo,hi=np.percentile(a,(1,99))
+        a=np.clip((a-lo)/max(1,hi-lo)*255,0,255).astype(np.uint8)
+        rgb=np.repeat(a[...,None],3,axis=-1)
+    else:rgb=image.copy()
+    rgb[boundaries(labels)]=[0,255,0]
+    if positive is not None:rgb[boundaries(positive)]=[255,110,0]
+    return rgb
+
+def methods(assay,effective):
+    descriptions={"transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
+    return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
+
+def analyze_case(assay,case,settings,out):
+    config=dict(settings);source={}
+    def read(key,rgb=False):
+        path=case[key];a,h=(load_rgb_local if rgb else load_plane)(path)
+        source[key]={"path":str(Path(path).resolve()),"sha256":h,"shape":list(a.shape),"dtype":str(a.dtype)}
+        return a
+    exclude=None
+    if case.get("exclude"):
+        e=read("exclude");exclude=e>0
+    if "exclude" in config:raise ValueError("Use case.exclude path")
+    config["exclude"]=exclude
+    if assay in ("transwell","colony"):
+        image=read("image",True)
+        p=Parameters(**config.pop("parameters",{}))
+        result=stained(image,p,assay=assay,**config)
+    elif assay in ("scratch","scratch_pair"):
+        image=read("image")
+        result=scratch(image,**config)
+        if assay=="scratch_pair":
+            later=read("later")
+            other=scratch(later,**config)
+            result.metrics.update(closure(result,other,float(case["elapsed_hours"])))
+            result.extra["later_labels"]=other.labels
+            result.extra["later_metrics"]=other.metrics
+            result.extra["later_overlay"]=visualize(later,other.labels)
+            result.warnings.extend(other.warnings)
+    elif assay=="edu":
+        image=read("image")
+        signal=read("signal")
+        result=edu(image,signal,**config)
+    else:raise ValueError("Unknown assay")
+    out.mkdir(exist_ok=False)
+    tifffile.imwrite(out/"labels.tif",result.labels)
+    Image.fromarray(visualize(image,result.labels,result.extra.get("positive_labels"))).save(out/"overlay.png")
+    table_csv(out/"objects.csv",result.objects)
+    for k,v in result.extra.items():
+        if isinstance(v,np.ndarray):
+            if k.endswith("overlay"):Image.fromarray(v).save(out/(k+".png"))
+            else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
+        else:write_json(out/(k+".json"),v)
+    report={"schema":1,"assay":assay,"algorithm":assay+"-cpu-v1","software_version":__version__,"utc":now(),"reviewed":False,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":result.effective,"metrics":result.metrics,"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
+    (out/"methods.txt").write_text(methods(assay,result.effective),encoding="utf-8")
+    report["outputs"]["methods.txt"]=digest((out/"methods.txt").read_bytes())
+    write_json(out/"manifest.json",report)
+    return report
+
+def run_job(config,output,progress=None):
+    if config.get("schema")!=1:raise ValueError("Unsupported job schema")
+    assay=config["assay"];settings=config["settings"];cases=config["cases"]
+    if assay not in ("transwell","colony","scratch","scratch_pair","edu") or not cases:raise ValueError("Unknown assay or empty job")
+    keys=set();reps={};paths=set()
+    for c in cases:
+        for k in ("group","replicate","field","image"):
+            if not isinstance(c.get(k),str) or not c[k].strip():raise ValueError(f"Missing {k}")
+        k=(c["replicate"],c["field"]);p=str(Path(c["image"]).resolve())
+        if k in keys or p in paths or (c["replicate"] in reps and reps[c["replicate"]]!=c["group"]):raise ValueError("Duplicate field/path or inconsistent group")
+        keys.add(k);paths.add(p);reps[c["replicate"]]=c["group"]
+    out=Path(output);out.mkdir(parents=True,exist_ok=False)
+    write_json(out/"job.json",config)
+    records=[];failures=[]
+    for i,c in enumerate(cases,1):
+        folder=out/f"case_{i:05d}"
+        try:records.append(analyze_case(assay,c,settings,folder))
+        except Exception as exc:failures.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],"error":f"{type(exc).__name__}: {exc}"})
+        if progress:progress(i,len(cases))
+    numeric=sorted({k for r in records for k,v in r["metrics"].items() if type(v) in (int,float) or v is None})
+    wb=Workbook();ws=wb.active;ws.title="Fields"
+    _table(ws,["group","replicate","field","reviewed"]+numeric,[[r[k] for k in ("group","replicate","field","reviewed")]+[r["metrics"].get(k) for k in numeric] for r in records])
+    rows=[]
+    for rep,g in sorted(reps.items()):
+        expected=sum(c["replicate"]==rep for c in cases);subset=[r for r in records if r["replicate"]==rep]
+        complete=len(subset)==expected
+        vals=[mean(r["metrics"][k] for r in subset) if complete and all(type(r["metrics"].get(k)) in (int,float) for r in subset) else None for k in numeric]
+        rows.append([g,rep,expected,len(subset),complete]+vals)
+    _table(wb.create_sheet("Replicates"),["group","replicate","expected","success","complete"]+["field_mean_"+k for k in numeric],rows)
+    _table(wb.create_sheet("Failures"),["group","replicate","field","error"],[[f[k] for k in ("group","replicate","field","error")] for f in failures])
+    _table(wb.create_sheet("Notes"),["item","value"],[["status","Unreviewed research estimates; not validated."],["replicates","Independent biological repeats only; field means not pooled rates."],["missing","Incomplete repeats have blank means."],["methods","Actual parameters and source hashes in each case manifest."]])
+    with (out/"results.xlsx").open("xb") as f:wb.save(f)
+    write_json(out/"batch_log.json",{"schema":1,"assay":assay,"expected":len(cases),"successful":len(records),"failures":failures,"reviewed":False,"utc":now()})
+    return records,failures
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument("job");p.add_argument("--output",required=True)
+    a=p.parse_args();config=json.loads(Path(a.job).read_text(encoding="utf-8"))
+    records,failures=run_job(config,a.output)
+    print(json.dumps({"successful":len(records),"failed":len(failures)},indent=2))
+    if failures:raise SystemExit(2)
+if __name__=="__main__":main()
