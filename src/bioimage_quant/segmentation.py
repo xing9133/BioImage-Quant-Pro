@@ -94,3 +94,20 @@ def segment_rgb(image,p):
 def boundaries(labels):
     from skimage.segmentation import find_boundaries
     return find_boundaries(labels,mode="inner",connectivity=2)&(labels>0)
+
+
+def nuclear_foreground(image,region,fixed_threshold,mode="fixed",factor=.8):
+    """Fixed raw threshold or ROI-only Otsu × factor. Native bit depth preserved."""
+    if mode=="fixed":
+        if not np.isfinite(fixed_threshold) or not 0<fixed_threshold<=np.iinfo(image.dtype).max:raise ValueError("Nuclear threshold outside native range")
+        t=float(fixed_threshold);mask=(image>=t)&region
+        info={"nuclear_mode":"fixed","nuclear_threshold_raw":t,"nuclear_threshold_comparison":">="}
+    elif mode=="otsu":
+        from skimage.filters import threshold_otsu
+        if not np.isfinite(factor) or not .1<=factor<=2:raise ValueError("Otsu factor must be 0.1–2")
+        vals=image[region]
+        if np.ptp(vals)==0:raise ValueError("Constant nuclear ROI: Otsu threshold undefined; inspect image")
+        t=float(threshold_otsu(vals))*factor;mask=(image>t)&region
+        info={"nuclear_mode":"otsu","nuclear_threshold_raw":t,"nuclear_otsu_factor":float(factor),"nuclear_threshold_comparison":">","nuclear_threshold_scope":"eligible ROI"}
+    else:raise ValueError("Unknown nuclear threshold mode")
+    return mask,info

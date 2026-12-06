@@ -3,7 +3,7 @@ import math
 import numpy as np
 from .cell_assays import _plane,_region,_metrics,checked_labels,AssayOutput
 from .core import Parameters
-from .segmentation import separate
+from .segmentation import separate,nuclear_foreground
 
 def _background(value,arr):
     if not math.isfinite(value) or not 0<=value<=np.iinfo(arr.dtype).max:raise ValueError("Background must be in native raw units")
@@ -22,14 +22,15 @@ def intensity(arr,mask,background=0.):
             "ctcf":total-n*bg,"mfi_background_corrected":total/n-bg if n else None,
             "saturated_fraction":float(np.mean(values==np.iinfo(arr.dtype).max)) if n else None}
 
-def immunofluorescence(dapi,signal,nuclear_threshold,positive_threshold,positive_fraction=.5,background=0.,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None):
+def immunofluorescence(dapi,signal,nuclear_threshold,positive_threshold,positive_fraction=.5,background=0.,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None,nuclear_mode="fixed",nuclear_otsu_factor=.8):
     dapi,signal=_plane(dapi),_plane(signal)
     if dapi.shape!=signal.shape:raise ValueError("Aligned same-shape channels required")
-    nt=_threshold(nuclear_threshold,dapi);pt=_threshold(positive_threshold,signal);bg=_background(background,signal)
+    pt=_threshold(positive_threshold,signal);bg=_background(background,signal)
     if not 0<positive_fraction<=1:raise ValueError("Positive fraction in (0,1]")
     p=Parameters(min_area=min_area,seed_distance=seed_distance,watershed=watershed,pixel_size_um=pixel_size_um)
     region,roi=_region(dapi.shape,roi,exclude)
-    labels=separate((dapi>=nt)&region,p)
+    fg,nuc_info=nuclear_foreground(dapi,region,nuclear_threshold,nuclear_mode,nuclear_otsu_factor)
+    labels=separate(fg,p)
     if corrected_labels is not None:labels=checked_labels(corrected_labels,region)
     objects,m=_metrics(labels,region,p)
     n=int(labels.max());positive=np.zeros(n+1,bool)
@@ -45,7 +46,7 @@ def immunofluorescence(dapi,signal,nuclear_threshold,positive_threshold,positive
               "signal_positive_area_px2":int(pm.sum()),"signal_positive_area_percent":100*pm.sum()/region.sum()})
     m.update({"field_"+k:v for k,v in intensity(signal,region,bg).items()})
     m.update({"nuclear_"+k:v for k,v in intensity(signal,labels>0,bg).items()})
-    return AssayOutput(labels,objects,m,{"nuclear_threshold_raw":nt,"signal_threshold_raw":pt,"positive_fraction":positive_fraction,"background_raw":bg,"parameters":p.__dict__,"roi":list(roi),"signal_dtype":str(signal.dtype)},["Nuclear-positive objects are not equivalent to whole-cell positivity for extranuclear markers.","Use identical acquisition settings, registration and negative controls. Saturation invalidates intensity comparisons. Background correction is not clipped."],{"roi":region,"positive_labels":np.where(positive[labels],labels,0).astype(np.int32)})
+    return AssayOutput(labels,objects,m,{**nuc_info,"signal_threshold_raw":pt,"positive_fraction":positive_fraction,"background_raw":bg,"parameters":p.__dict__,"roi":list(roi),"signal_dtype":str(signal.dtype)},["Nuclear-positive objects are not equivalent to whole-cell positivity for extranuclear markers.","Use identical acquisition settings, registration and negative controls. Saturation invalidates intensity comparisons. Background correction is not clipped."],{"roi":region,"positive_labels":np.where(positive[labels],labels,0).astype(np.int32)})
 
 def colocalization(a,b,threshold_a,threshold_b,background_a=0.,background_b=0.,roi=None,exclude=None):
     a,b=_plane(a),_plane(b)
@@ -84,7 +85,7 @@ def nuclear_cytoplasmic(signal,nuclei,cell_labels,background=0.,roi=None,exclude
     return AssayOutput(nuclei.astype(np.int32),rows,{"cell_count":len(rows),"valid_nc_ratio_count":len(valid),"mean_nc_ratio":float(np.mean(valid)) if valid else None},{"background_raw":bg,"roi":list(roi),"compartment_source":"explicit aligned same-ID labels"},["No inferred cytoplasm from nuclear dilation. Requires independently validated whole-cell and nuclear masks; nonpositive cytoplasmic MFI gives undefined ratio."],{"roi":region,"cytoplasmic_labels":cyto.astype(np.int32),"whole_cell_labels":cell_labels.astype(np.int32)})
 
 
-def multichannel_if(dapi,channels,marker_settings,nuclear_threshold,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None):
+def multichannel_if(dapi,channels,marker_settings,nuclear_threshold,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None,nuclear_mode="fixed",nuclear_otsu_factor=.8):
     """Shared nuclear labels for 1–8 aligned markers, with explicit per-marker thresholds."""
     import re
     from itertools import combinations
@@ -93,10 +94,10 @@ def multichannel_if(dapi,channels,marker_settings,nuclear_threshold,min_area=20,
         raise ValueError("Specify 1–8 matching channels and marker settings")
     if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}",k) for k in channels):
         raise ValueError("Marker names must be ASCII identifiers")
-    nt=_threshold(nuclear_threshold,dapi)
     p=Parameters(min_area=min_area,seed_distance=seed_distance,watershed=watershed,pixel_size_um=pixel_size_um)
     region,roi=_region(dapi.shape,roi,exclude)
-    labels=separate((dapi>=nt)&region,p)
+    fg,nuc_info=nuclear_foreground(dapi,region,nuclear_threshold,nuclear_mode,nuclear_otsu_factor)
+    labels=separate(fg,p)
     if corrected_labels is not None:labels=checked_labels(corrected_labels,region)
     objects,m=_metrics(labels,region,p)
     n=int(labels.max());counts=np.bincount(labels.ravel(),minlength=n+1)
@@ -126,7 +127,7 @@ def multichannel_if(dapi,channels,marker_settings,nuclear_threshold,min_area=20,
         prefix=f"pair_{len(a)}_{a}_{b}"
         m[prefix+"_double_positive_count"]=count
         m[prefix+"_double_positive_percent"]=100*count/n if n else None
-    return AssayOutput(labels,objects,m,{"markers":effective,"nuclear_threshold_raw":nt,"parameters":p.__dict__,"roi":list(roi)},["Shared nuclear masks only; extranuclear and whole-cell marker positivity require whole-cell masks.","Pairwise nuclear co-positivity is not pixel colocalization or molecular interaction.","No automatic registration or background estimation. Verify acquisition and controls."],{"roi":region})
+    return AssayOutput(labels,objects,m,{"markers":effective,**nuc_info,"parameters":p.__dict__,"roi":list(roi)},["Shared nuclear masks only; extranuclear and whole-cell marker positivity require whole-cell masks.","Pairwise nuclear co-positivity is not pixel colocalization or molecular interaction.","No automatic registration or background estimation. Verify acquisition and controls."],{"roi":region})
 
 
 def whole_cell_candidates(dapi,cell_marker,nuclear_threshold,cell_threshold,min_area=20,seed_distance=8,roi=None,exclude=None):

@@ -24,15 +24,18 @@ CATEGORIES=[
 NAMES={key:label for _,items in CATEGORIES for key,label in items}
 RGB={"transwell","colony","ihc","ihc_hscore","oil_red_o"}
 NO_REVIEW={"coloc","nc","nc_auto","ihc_hscore"}
-TITLES={"threshold":"阈值","min_area":"最小面积 (px²)","watershed":"分离粘连对象","seed_distance":"种子间距 (px)","pixel_size_um":"像素尺寸 (μm/px)","max_area":"最大面积 (px²)","min_circularity":"最小圆形度","max_circularity":"最大圆形度","engine":"分割算法","positive_threshold":"阳性阈值","nuclear_threshold":"核阈值","background":"背景强度","positive_fraction":"核内阳性像素比例","threshold_a":"A 通道阈值","threshold_b":"B 通道阈值","background_a":"A 背景","background_b":"B 背景","dab_threshold":"DAB OD 阈值","tissue_od_threshold":"组织 OD 阈值","soma_radius":"胞体厚度半径","sholl_step_px":"Sholl 半径间隔 (px)","sholl_max_px":"Sholl 最大半径 (px)","ring_width_px":"环带宽度 (px)","ring_count":"环带数","min_plaque_area":"最小斑块面积","window":"纹理窗口","closing":"闭运算次数","mode":"划痕算法","factor":"自适应阈值系数","orientation":"划痕方向","soma_x":"胞体中心 X","soma_y":"胞体中心 Y","plated_cells":"接种细胞数","thresholds":"H-score 分级阈值","cell_threshold":"细胞体阈值"}
-ENUMS={"orientation":["vertical","horizontal"],"engine":["purple","otsu","local","hsv","lab"],"mode":["fixed","multiscale","gradient","entropy"]}
-PARAM_HELP={"threshold":"原始强度阈值；紫色分割使用0–1的颜色分数，划痕使用纹理阈值。","min_area":"过滤小对象；应按倍率和真实对象大小校准。","pixel_size_um":"未标定可留空；此时面积和长度只以像素为单位。","positive_threshold":"原始像素值，使用阴性对照确定。","background":"原始背景平均强度；不使用显示增强后的数值。","watershed":"尝试分开粘连对象，须人工检查。","seed_distance":"种子间距越大，通常分离对象越少。","positive_fraction":"0–1；单个核内达到阳性阈值的像素比例。","soma_x":"可留空；Sholl分析需要同时提供胞体X和Y。","thresholds":"三个递增OD阈值，用英文逗号分隔。","mode":"固定阈值或自适应多尺度、梯度、局部熵。","factor":"自适应阈值倍率；使用校准集确定。"}
+TITLES={"nuclear_mode":"核分割模式","nuclear_otsu_factor":"核 Otsu 倍率","threshold":"阈值","min_area":"最小面积 (px²)","watershed":"分离粘连对象","seed_distance":"种子间距 (px)","pixel_size_um":"像素尺寸 (μm/px)","max_area":"最大面积 (px²)","min_circularity":"最小圆形度","max_circularity":"最大圆形度","engine":"分割算法","positive_threshold":"阳性阈值","nuclear_threshold":"核阈值","background":"背景强度","positive_fraction":"核内阳性像素比例","threshold_a":"A 通道阈值","threshold_b":"B 通道阈值","background_a":"A 背景","background_b":"B 背景","dab_threshold":"DAB OD 阈值","tissue_od_threshold":"组织 OD 阈值","soma_radius":"胞体厚度半径","sholl_step_px":"Sholl 半径间隔 (px)","sholl_max_px":"Sholl 最大半径 (px)","ring_width_px":"环带宽度 (px)","ring_count":"环带数","min_plaque_area":"最小斑块面积","window":"纹理窗口","closing":"闭运算次数","mode":"划痕算法","factor":"自适应阈值系数","orientation":"划痕方向","soma_x":"胞体中心 X","soma_y":"胞体中心 Y","plated_cells":"接种细胞数","thresholds":"H-score 分级阈值","cell_threshold":"细胞体阈值"}
+ENUMS={"nuclear_mode":["fixed","otsu"],"orientation":["vertical","horizontal"],"engine":["purple","otsu","local","hsv","lab"],"mode":["fixed","multiscale","gradient","entropy"]}
+PARAM_HELP={"nuclear_mode":"fixed固定核阈值；otsu在有效ROI自动计算核阈值。标志物阳性阈值仍固定。","nuclear_otsu_factor":"Otsu倍率0.1–2；BBBC039参考配置0.8、种子间距14，其他实验需校准。","threshold":"原始强度阈值；紫色分割使用0–1的颜色分数，划痕使用纹理阈值。","min_area":"过滤小对象；应按倍率和真实对象大小校准。","pixel_size_um":"未标定可留空；此时面积和长度只以像素为单位。","positive_threshold":"原始像素值，使用阴性对照确定。","background":"原始背景平均强度；不使用显示增强后的数值。","watershed":"尝试分开粘连对象，须人工检查。","seed_distance":"种子间距越大，通常分离对象越少。","positive_fraction":"0–1；单个核内达到阳性阈值的像素比例。","soma_x":"可留空；Sholl分析需要同时提供胞体X和Y。","thresholds":"三个递增OD阈值，用英文逗号分隔。","mode":"固定阈值或自适应多尺度、梯度、局部熵。","factor":"自适应阈值倍率；使用校准集确定。"}
 # Include useful optional controls that were missing from old templates.
 def defaults(assay):
     d=copy.deepcopy(DEFAULTS[assay])
     if assay in ("transwell","colony"):
         d["parameters"].setdefault("engine","purple");d["parameters"].setdefault("pixel_size_um",None)
     if assay in ("scratch","scratch_pair"):d.update(mode="fixed",factor=1.)
+    if assay in ("edu","if","if_multi"):
+        d.update(nuclear_mode="fixed",nuclear_otsu_factor=.8)
+        d.setdefault("seed_distance",8);d.setdefault("watershed",True)
     return d
 
 def flatten(d,prefix=()):

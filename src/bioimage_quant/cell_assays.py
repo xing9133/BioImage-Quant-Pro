@@ -148,15 +148,16 @@ def closure(initial,later,elapsed_hours):
     if not a0:raise ValueError("Baseline area is zero; closure undefined")
     return {"initial_area_px2":a0,"later_area_px2":at,"elapsed_hours":elapsed_hours,"closure_percent":100*(a0-at)/a0,"closure_percent_per_hour":100*(a0-at)/a0/elapsed_hours,"review_required":True}
 
-def edu(dapi,signal,nuclear_threshold,positive_threshold,positive_fraction=.5,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None):
+def edu(dapi,signal,nuclear_threshold,positive_threshold,positive_fraction=.5,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None,nuclear_mode="fixed",nuclear_otsu_factor=.8):
     dapi,signal=_plane(dapi),_plane(signal)
     if dapi.shape!=signal.shape:raise ValueError("DAPI and EdU must be aligned same-shape planes")
-    for a,t in ((dapi,nuclear_threshold),(signal,positive_threshold)):
-        if not math.isfinite(t) or not 0<t<=np.iinfo(a.dtype).max:raise ValueError("Threshold outside native intensity range")
+    if not math.isfinite(positive_threshold) or not 0<positive_threshold<=np.iinfo(signal.dtype).max:raise ValueError("Threshold outside native intensity range")
     if not math.isfinite(positive_fraction) or not 0<positive_fraction<=1:raise ValueError("Positive fraction in (0,1]")
     p=Parameters(min_area=min_area,seed_distance=seed_distance,watershed=watershed,pixel_size_um=pixel_size_um)
     region,roi=_region(dapi.shape,roi,exclude)
-    labels=separate((dapi>=nuclear_threshold)&region,p)
+    from .segmentation import nuclear_foreground
+    fg,nuc_info=nuclear_foreground(dapi,region,nuclear_threshold,nuclear_mode,nuclear_otsu_factor)
+    labels=separate(fg,p)
     if corrected_labels is not None:labels=checked_labels(corrected_labels,region)
     objects,m=_metrics(labels,region,p)
     n=int(labels.max())
@@ -169,4 +170,4 @@ def edu(dapi,signal,nuclear_threshold,positive_threshold,positive_fraction=.5,mi
         row.update({"edu_positive_fraction":frac,"edu_mean_raw":float(sums[i]/counts[i]),"edu_positive":bool(pos[i])})
     npos=int(pos.sum())
     m.update({"nuclear_count":n,"edu_positive_count":npos,"edu_positive_percent":100*npos/n if n else None})
-    return AssayOutput(labels,objects,m,{"nuclear_threshold_raw":nuclear_threshold,"edu_threshold_raw":positive_threshold,"positive_fraction":positive_fraction,"parameters":asdict(p),"roi":list(roi),"dapi_dtype":str(dapi.dtype),"edu_dtype":str(signal.dtype)},["Verify channel registration, acquisition settings, background and positive/negative controls. Thresholds are native raw units, not per-image rescaled.","Nuclear objects are proxies for cells; no EdU rate if no nuclei."],{"roi":region,"positive_labels":np.where(pos[labels],labels,0).astype(np.int32)})
+    return AssayOutput(labels,objects,m,{**nuc_info,"edu_threshold_raw":positive_threshold,"positive_fraction":positive_fraction,"parameters":asdict(p),"roi":list(roi),"dapi_dtype":str(dapi.dtype),"edu_dtype":str(signal.dtype)},["Verify channel registration, acquisition settings, background and positive/negative controls. Thresholds are native raw units, not per-image rescaled.","Nuclear objects are proxies for cells; no EdU rate if no nuclei."],{"roi":region,"positive_labels":np.where(pos[labels],labels,0).astype(np.int32)})
