@@ -79,3 +79,19 @@ def test_sample_review_and_dashboard_windows(tmp_path):
         assert win.title()=="定量结果预览";win.destroy()
     finally:
         app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_compact_window_and_help():
+    import tkinter as tk
+    from bioimage_quant.modern_ui import Workbench
+    from bioimage_quant.help_center import open_help
+    root=tk.Tk()
+    try:
+        app=Workbench(root);root.geometry("1240x650");root.update_idletasks();root.update()
+        assert app.canvas.winfo_width()>180 and app.canvas.winfo_height()>120
+        assert app.tree.winfo_height()>60
+        open_help(root);root.update()
+        assert any(isinstance(w,tk.Toplevel) and "中文帮助" in w.title() for w in root.winfo_children())
+    finally:
+        app.tmp.cleanup();root.destroy()

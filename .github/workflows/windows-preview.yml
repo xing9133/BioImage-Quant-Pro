@@ -10,6 +10,7 @@ on:
       - 'src/bioimage_quant/modern_ui.py'
       - 'src/bioimage_quant/assay_review.py'
       - 'src/bioimage_quant/sample_manager.py'
+      - 'src/bioimage_quant/help_center.py'
 permissions:
   contents: read
 jobs:
@@ -45,6 +46,7 @@ jobs:
           python -m pip list --format=json | Out-File -Encoding utf8 dist/BioImageQuantPro/dependency-inventory.json
           python scripts/collect_notices.py dist/BioImageQuantPro/third-party-notices
           Copy-Item docs/desktop-release.md dist/BioImageQuantPro/RESEARCH-PREVIEW.md
+          Copy-Item "docs/使用手册.md" dist/BioImageQuantPro/USER-GUIDE-ZH.md
           Compress-Archive -Path dist/BioImageQuantPro -DestinationPath BioImageQuantPro-Windows-Preview.zip
           Get-FileHash BioImageQuantPro-Windows-Preview.zip -Algorithm SHA256 | Format-List | Out-File package-sha256.txt
       - if: always()

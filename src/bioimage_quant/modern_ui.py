@@ -11,6 +11,7 @@ from .assay_review import open_editor
 from .demo_tasks import create_demo
 from .sample_manager import open_manager
 from .ui_icons import icon
+from .help_center import open_help,explain_error
 from . import __version__
 import numpy as np
 
@@ -63,13 +64,13 @@ def setup_style(root):
     style.configure("TLabel",background=BG,foreground=INK)
     style.configure("Card.TLabel",background=PANEL,foreground=INK)
     style.configure("Muted.TLabel",background=PANEL,foreground=MUTED)
-    style.configure("Title.TLabel",background=BG,foreground=INK,font=("Microsoft YaHei UI",19,"bold"))
+    style.configure("Title.TLabel",background=BG,foreground=INK,font=("Microsoft YaHei UI",21,"bold"))
     style.configure("Section.TLabel",background=PANEL,foreground=INK,font=("Microsoft YaHei UI",11,"bold"))
-    style.configure("TButton",padding=(12,8),background=PANEL,foreground=INK,bordercolor=BORDER,relief="flat")
+    style.configure("TButton",padding=(9,6),background=PANEL,foreground=INK,bordercolor=BORDER,relief="flat")
     style.map("TButton",background=[("active","#e6edf5")])
     style.configure("Accent.TButton",background=ACCENT,foreground="white",bordercolor=ACCENT)
     style.map("Accent.TButton",background=[("disabled","#91afb3"),("active","#096b73")],foreground=[("disabled","#e6ecec")])
-    style.configure("Treeview",background=PANEL,fieldbackground=PANEL,foreground=INK,rowheight=30,borderwidth=0)
+    style.configure("Treeview",background=PANEL,fieldbackground=PANEL,foreground=INK,rowheight=27,borderwidth=0)
     style.configure("Treeview.Heading",background="#e8eef5",foreground=INK,padding=7,relief="flat")
     style.map("Treeview",background=[("selected","#d9edf0")],foreground=[("selected",INK)])
     style.configure("TEntry",padding=5,fieldbackground=PANEL)
@@ -82,7 +83,7 @@ class Workbench:
     def __init__(self,root):
         self.root=root;setup_style(root)
         root.title("BioImage Quant Pro | 科研图像定量工作站")
-        root.geometry(f"{min(1440,root.winfo_screenwidth()-60)}x{min(880,root.winfo_screenheight()-100)}");root.minsize(960,640)
+        root.geometry(f"{min(1440,root.winfo_screenwidth()-60)}x{min(880,root.winfo_screenheight()-100)}");root.minsize(960,600)
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
         self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
@@ -120,7 +121,7 @@ class Workbench:
         main=ttk.Frame(root,padding=16);main.grid(row=0,column=1,sticky="nsew");main.columnconfigure(0,weight=1);main.rowconfigure(2,weight=1)
         header=ttk.Frame(main);header.grid(row=0,column=0,sticky="ew")
         self.title=ttk.Label(header,text=NAMES[self.assay],style="Title.TLabel");self.title.pack(side="left")
-        ttk.Button(header,text="使用指南",command=lambda:self.safe(self.home)).pack(side="right")
+        ttk.Button(header,text="中文帮助",command=lambda:self.safe(lambda:open_help(self.root))).pack(side="right")
         ttk.Label(header,text="本地 CPU  ·  研究预览",foreground=MUTED).pack(side="right",padx=10)
         toolbar=ttk.Frame(main);toolbar.grid(row=1,column=0,sticky="ew",pady=(12,12))
         for label,fn in [("打开任务",self.load),("保存任务",self.save),("样本管理",self.add),("载入结果",self.load_result)]:
@@ -133,7 +134,7 @@ class Workbench:
         tools=ttk.Frame(center,style="Card.TFrame");tools.grid(row=0,column=0,sticky="ew")
         ttk.Label(tools,text="图像工作区",style="Section.TLabel").pack(side="left")
         self.view=tk.StringVar(value="原图")
-        box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","双图对照","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.show_view())
+        box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","双图对照","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.safe(self.show_view))
         self.button(tools,"ROI",self.set_roi).pack(side="right",padx=3)
         ttk.Button(tools,text="适应窗口",command=self.fit).pack(side="right",padx=3)
         ttk.Button(tools,text="＋",width=3,command=lambda:self.change_zoom(1.25)).pack(side="right")
@@ -170,7 +171,7 @@ class Workbench:
         ttk.Label(foot,textvariable=self.status,wraplength=760).grid(row=0,column=0,sticky="w")
         ttk.Progressbar(foot,variable=self.progress,maximum=100,length=160).grid(row=0,column=1,sticky="e")
         self.make_form();self.highlight();self.refresh();root.after(100,self.poll);root.protocol("WM_DELETE_WINDOW",self.close)
-        root.bind("<Control-o>",lambda e:self.safe(self.load));root.bind("<Control-s>",lambda e:self.safe(self.save));root.bind("<F5>",lambda e:self.safe(self.preview))
+        root.bind("<Control-o>",lambda e:self.safe(self.load));root.bind("<Control-s>",lambda e:self.safe(self.save));root.bind("<F5>",lambda e:self.safe(self.preview));root.bind("<F1>",lambda e:self.safe(lambda:open_help(root)))
     def button(self,parent,text,fn,accent=False):
         b=ttk.Button(parent,text=text,style="Accent.TButton" if accent else "TButton",command=lambda:self.safe(fn));self.work_buttons.append(b)
         name={"打开任务":"open","保存任务":"save","样本管理":"add","运行批量分析":"run","预览分割":"preview","人工复核":"review","载入结果":"open"}.get(text)
@@ -182,7 +183,7 @@ class Workbench:
     def safe(self,fn):
         if self.busy:return
         try:fn()
-        except Exception as e:messagebox.showerror("操作失败",str(e),parent=self.root)
+        except Exception as e:messagebox.showerror("操作失败",explain_error(e)+"\n\n技术信息："+str(e),parent=self.root)
     def highlight(self):
         for k,b in self.nav_buttons.items():b.configure(bg="#20566a" if k==self.assay else NAV)
     def switch(self,k):
@@ -418,7 +419,8 @@ class Workbench:
                 if kind=="progress":self.progress.set(value);continue
                 self.busy=False
                 for b in self.work_buttons:b.state(["!disabled"])
-                if kind=="error":self.status.set("分析失败："+value);continue
+                if kind=="error":
+                    self.status.set("分析失败："+value);messagebox.showerror("分析失败",explain_error(value)+"\n\n技术信息："+value,parent=self.root);continue
                 typ,out,n,f=value;self.status.set(f"完成：成功 {n}，失败 {f} · {out}");self.progress.set(100)
                 if typ=="preview" and n and self.selected()==self.pending_preview_index and self.same_settings():
                     self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.view.set("双图对照");self.safe(self.show_view)

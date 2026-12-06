@@ -10,3 +10,5 @@ V0.8.4 adds actual demo preview UI regression, two screenshot artifacts, DPI-awa
 V0.8.7 consolidates planned 0.8.5–0.8.7 UX prototypes: original icons, collapsible module groups, transactional sample manager and explicit sorted file pairing confirmation, review viewport zoom/pan/mask display. GUI does not yet implement ROI drawing, full keyboard accessibility or per-monitor DPI acceptance. Source remains unchanged. Unsigned preview, public license gate remains open.
 
 V0.8.8 adds rectangular per-case ROI (overrides global ROI, including explicit null for full image) and a read-only independent replicate dashboard. ROI modification invalidates current batch mapping; original source files unchanged. No polygon ROI, inferential tests, or new biological validation. Actual GUI smoke opens sample/ROI/review/dashboard windows; Windows scaling acceptance still pending.
+
+V0.8.9: offline Chinese help and documentation, contextual error guidance retaining technical details, compact-window GUI smoke. Windows real-machine scaling acceptance still pending.

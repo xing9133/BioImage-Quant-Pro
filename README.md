@@ -73,3 +73,5 @@ V0.8.4: actual demo-preview GUI regression, quick-start and processed comparison
 V0.8.7: original toolbar icons, collapsible navigation, editable sample/channel table with explicit confirmation, bounded review zoom and native-coordinate brush, new label and mask-only display. No automatic channel guessing. Rectangular/polygon ROI drawing still pending; existing exclusion masks remain supported.
 
 V0.8.8: per-field rectangular ROI selection on original pixels, source-preserving reanalysis, read-only replicate dot plot and descriptive group summaries with missingness. No inferential statistics; polygon ROI and integrated live preview remain pending.
+
+V0.8.9 adds offline Chinese help (F1), contextual error guidance, reduced toolbar/row spacing and a compact-window GUI smoke test. See docs/使用手册.md. Research preview, not a validated public release.
