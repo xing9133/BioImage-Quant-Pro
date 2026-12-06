@@ -28,4 +28,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: modern-workbench-screenshot
-          path: modern-workbench.png
+          path: |
+            modern-workbench.png
+            quick-start.png

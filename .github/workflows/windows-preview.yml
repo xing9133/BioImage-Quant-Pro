@@ -6,6 +6,7 @@ on:
       - '.github/workflows/windows-preview.yml'
       - 'scripts/frozen_entry.py'
       - 'scripts/build_icon.py'
+      - 'scripts/collect_notices.py'
 permissions:
   contents: read
 jobs:
@@ -39,6 +40,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip list --format=json | Out-File -Encoding utf8 dist/BioImageQuantPro/dependency-inventory.json
+          python scripts/collect_notices.py dist/BioImageQuantPro/third-party-notices
           Copy-Item docs/desktop-release.md dist/BioImageQuantPro/RESEARCH-PREVIEW.md
           Compress-Archive -Path dist/BioImageQuantPro -DestinationPath BioImageQuantPro-Windows-Preview.zip
           Get-FileHash BioImageQuantPro-Windows-Preview.zip -Algorithm SHA256 | Format-List | Out-File package-sha256.txt

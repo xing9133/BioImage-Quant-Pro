@@ -325,7 +325,7 @@ class Workbench:
             self.view.set("原图");raise ValueError("请先预览分割或运行分析")
         elif mode=="结果摘要":
             m=json.loads((folder/"manifest.json").read_text(encoding="utf-8"));self.preview_image=None
-            self.summary_text="\\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:12])
+            self.summary_text="\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:12])
             self.caption.configure(text="结果摘要 · 完整指标及警告见 manifest.json / Excel");self.render();return
         elif mode=="双图对照":
             a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
@@ -438,6 +438,14 @@ def compare_images(raw,overlay):
     w,h=raw.size;result=Image.new("RGB",(2*w+12,h),(24,36,49));result.paste(raw,(0,0));result.paste(overlay,(w+12,0))
     return result
 
+def enable_dpi():
+    import sys
+    if sys.platform=="win32":
+        import ctypes
+        try:ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        except (AttributeError,OSError):pass
+
 def main():
+    enable_dpi()
     root=tk.Tk();app=Workbench(root);root.after(200,app.home);root.mainloop()
 if __name__=="__main__":main()

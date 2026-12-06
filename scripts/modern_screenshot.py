@@ -1,22 +1,26 @@
-"""Capture actual running workbench using Linux Xvfb or Windows desktop."""
-import sys
+"""Capture actual running quick-start and processed synthetic demo under Xvfb."""
+import sys,time,tempfile
 from pathlib import Path
 import tkinter as tk
-import numpy as np
-from PIL import Image,ImageGrab
+from PIL import ImageGrab
 from bioimage_quant.modern_ui import Workbench
-import tempfile
+from bioimage_quant.demo_tasks import create_demo
+
+def capture(window,path):
+    window.update_idletasks();window.update()
+    x,y=window.winfo_rootx(),window.winfo_rooty()
+    ImageGrab.grab(bbox=(x,y,x+window.winfo_width(),y+window.winfo_height())).save(path)
+
 root=tk.Tk();app=Workbench(root)
 with tempfile.TemporaryDirectory() as temp:
-    # Synthetic preview, explicitly labelled in filename and UI.
-    a=np.full((360,520,3),235,np.uint8);y,x=np.ogrid[:360,:520]
-    for cy in range(22,345,32):
-        for cx in range(24,503,34):
-            a[(x-cx)**2+(y-cy)**2<=36]=[145,30,155]
-    p=Path(temp)/"SYNTHETIC_demo.png";Image.fromarray(a).save(p)
-    app.cases=[{"group":"Demo","replicate":"R1","field":"1","image":str(p)}];app.refresh()
-    root.update_idletasks();root.update();app.show_view();root.update()
-    root.after(600,root.quit);root.mainloop()
-    x0,y0=root.winfo_rootx(),root.winfo_rooty()
-    ImageGrab.grab(bbox=(x0,y0,x0+root.winfo_width(),y0+root.winfo_height())).save(sys.argv[1] if len(sys.argv)>1 else "modern-workbench.png")
+    app.apply_job(create_demo(Path(temp)/"demo","transwell"))
+    root.update_idletasks();root.update();app.preview()
+    end=time.monotonic()+30
+    while app.busy and time.monotonic()<end:
+        root.update();time.sleep(.025)
+    if app.busy or not app.preview_dir:raise RuntimeError("Demo preview failed")
+    capture(root,sys.argv[1] if len(sys.argv)>1 else "modern-workbench.png")
+    app.home();root.update()
+    home=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel))
+    capture(home,"quick-start.png");home.destroy()
 app.close()

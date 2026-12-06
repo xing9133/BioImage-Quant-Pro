@@ -26,3 +26,29 @@ def test_modern_start(tmp_path):
         assert app.preview_image is not None
     finally:
         app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_preview_workflow(tmp_path):
+    import time
+    import tkinter as tk
+    from bioimage_quant.modern_ui import Workbench
+    from bioimage_quant.demo_tasks import create_demo
+    root=tk.Tk()
+    try:
+        app=Workbench(root);app.apply_job(create_demo(tmp_path/"demo","transwell"))
+        root.update_idletasks();root.update()
+        app.preview()
+        deadline=time.monotonic()+30
+        while app.busy and time.monotonic()<deadline:
+            root.update();time.sleep(.02)
+        assert not app.busy and app.preview_dir is not None
+        assert app.view.get()=="双图对照" and app.preview_image is not None
+        app.view.set("结果摘要");app.show_view()
+        assert "object_count" in app.summary_text and "\n" in app.summary_text
+        app.fields[("parameters","threshold")][0].set(".25")
+        assert app.preview_dir is None
+        app.home();root.update()
+        assert any(isinstance(w,tk.Toplevel) for w in root.winfo_children())
+    finally:
+        app.tmp.cleanup();root.destroy()

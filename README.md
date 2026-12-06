@@ -67,3 +67,5 @@ Modern workbench: bioimage-quant-gui. Categorized sidebar, editable parameter fo
 Windows preview workflow builds a portable onedir EXE and executes its own GUI + CPU analysis smoke test. No public release or claim of success until CI verified. Viewport zoom/pan and native image preview. Lane peak suggestions available in western.band_candidates (not yet wired into GUI). 
 
 V0.8.3: quick-start window, persistent explicitly synthetic practice jobs, Chinese parameter guidance, side-by-side display comparison, continuous brush interpolation and stale preview guard. Preview comparison is display-only; native single view remains available. Public release still pending. Windows V0.8.2 frozen smoke passed (run 47663687020).
+
+V0.8.4: actual demo-preview GUI regression, quick-start and processed comparison screenshots, Windows DPI-awareness request, automated distribution notice inventory and explicit public release gates. See docs/public-release-checklist.md.
