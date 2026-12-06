@@ -1,6 +1,6 @@
 # BioImage Quant Pro 科研图像智能定量工作站
 
-**v0.4.0-dev — Stage 2 classical segmentation prototype. Research only; NOT validated for publication.**
+**v0.4.1-dev — Stage 2 classical segmentation prototype. Research only; NOT validated for publication.**
 
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
@@ -44,4 +44,4 @@ Compare optionally accepts --reference manual_labels.tif. Never infer biological
 Desktop 算法比较 runs ten variants on the full original image with the current complete parameters, optionally with independent reference labels; saves separate comparison files without touching current review. Optional napari runtime workflow exercises a real Qt label layer and export/reopen under software rendering. AI inference is still not validated.
 
 ## Stage 3 experimental assay runner
-Open 常规实验 in desktop to create a JSON job template, enter explicit local image paths and parameters, then batch run. Or use `bioimage-quant-assay job.json --output run01`. Supports transwell, colony, scratch, scratch_pair and edu. CPU only; fixed settings per job, per-field labels/overlays/metrics/source hashes/methods, replicate workbook. This separate job editor is not yet a full visual assay-specific UI; outputs are unreviewed and are not connected to Stage 1 review bundles. See docs/stage3.md. No real-image accuracy claim.
+Open 常规实验 in desktop to create a JSON job template, use 添加样本/配对 to select local files, explicit EdU/timepoint pairs and optional exclusion masks, then edit parameters, then batch run. Or use `bioimage-quant-assay job.json --output run01`. Supports transwell, colony, scratch, scratch_pair and edu. CPU only; fixed settings per job, per-field labels/overlays/metrics/source hashes/methods, replicate workbook. This separate job editor is not yet a full visual assay-specific UI; outputs are unreviewed and are not connected to Stage 1 review bundles. See docs/stage3.md. No real-image accuracy claim.

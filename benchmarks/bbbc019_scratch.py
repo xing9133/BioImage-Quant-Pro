@@ -1,0 +1,65 @@
+"""Exploratory BBBC019v2 real-image baseline, fixed settings, no tuning.
+CC BY 3.0: Petros Komoutsakos, Isaac P. Witz, Ilan Tsarfay, Assaf Zaritsky.
+Ljosa et al. Nature Methods 2012; Zaritsky et al. BMC Bioinformatics 2013.
+https://bbbc.broadinstitute.org/BBBC019
+Reference white=cell foreground, black=cell-free gap (predeclared).
+"""
+import argparse,hashlib,io,json,urllib.request,zipfile
+from pathlib import Path
+from statistics import mean,median
+import numpy as np
+from PIL import Image
+from bioimage_quant.cell_assays import scratch
+
+URLS={n:f"https://data.broadinstitute.org/bbbc/BBBC019/{n}.zip" for n in ("TScratch","SN15")}
+SETTINGS={"threshold":.03,"window":15,"closing":3,"orientation":"vertical"}
+def pair_members(names):
+    files=[n for n in names if not n.endswith("/") and not Path(n).name.startswith(".") and "__MACOSX" not in n]
+    masks=[n for n in files if n.lower().endswith(".png")]
+    originals=[n for n in files if Path(n).suffix.lower() in (".tif",".tiff",".jpg",".jpeg",".bmp")]
+    pairs=[]
+    for src in originals:
+        exact=[n for n in masks if Path(n).name.lower()==Path(src).name.lower()+".png"]
+        same=[n for n in masks if Path(n).stem.lower()==Path(src).stem.lower()]
+        matches=exact or same
+        if len(matches)==1:pairs.append((src,matches[0]))
+    return pairs
+def evaluate_zip(name,raw):
+    rows=[];failures=[]
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        members=z.namelist();pairs=pair_members(members)
+        for src,mask in pairs:
+            try:
+                with Image.open(io.BytesIO(z.read(src))) as im:
+                    if im.mode in ("L","I;16","I;16L","I;16B"):
+                        image=np.array(im);conversion=im.mode
+                        if image.dtype.kind=="u" and image.dtype.itemsize==2:image=image.astype(np.uint16)
+                    elif im.mode=="RGB":image=np.array(im.convert("L"));conversion="RGB_to_PIL_luminance"
+                    else:raise ValueError(f"Unsupported original mode {im.mode}")
+                with Image.open(io.BytesIO(z.read(mask))) as im:
+                    ref=np.asarray(im.convert("L"))
+                if not set(np.unique(ref)).issubset({0,1,255}):raise ValueError("Nonbinary reference")
+                ref=ref==0
+                if image.shape!=ref.shape:raise ValueError("Shape mismatch")
+                pred=scratch(image,**SETTINGS).labels>0
+                a,b=int(ref.sum()),int(pred.sum());i=int((ref&pred).sum())
+                rows.append({"image":src,"reference":mask,"shape":list(image.shape),"source_conversion":conversion,"reference_gap_px2":a,"predicted_gap_px2":b,"dice":2*i/(a+b) if a+b else 1.,"iou":i/(a+b-i) if a+b-i else 1.,"area_absolute_error_px2":abs(a-b),"area_relative_error_percent":100*abs(a-b)/a if a else None})
+            except Exception as exc:failures.append({"image":src,"error":str(exc)})
+    return {"dataset":name,"sha256":hashlib.sha256(raw).hexdigest(),"expected_pairs":{"TScratch":24,"SN15":54}[name],"paired":len(pairs),"evaluated":len(rows),"archive_members":members[:40],"failures":failures,"mean_dice":mean(r["dice"] for r in rows) if rows else None,"median_dice":median(r["dice"] for r in rows) if rows else None,"rows":rows}
+def main():
+    p=argparse.ArgumentParser();p.add_argument("--output",default="bbbc019_report.json");p.add_argument("--local-dir");a=p.parse_args()
+    sets=[]
+    for name,url in URLS.items():
+        try:
+            if a.local_dir:raw=(Path(a.local_dir)/(name+".zip")).read_bytes()
+            else:
+                req=urllib.request.Request(url,headers={"User-Agent":"BioImage-Quant-Pro research benchmark"})
+                with urllib.request.urlopen(req,timeout=45) as response:raw=response.read(50_000_001)
+                if len(raw)>50_000_000:raise ValueError("Archive exceeds download budget")
+            sets.append(evaluate_zip(name,raw))
+        except Exception as exc:sets.append({"dataset":name,"error":f"{type(exc).__name__}: {exc}","evaluated":0})
+    report={"source":"https://bbbc.broadinstitute.org/BBBC019","license":"CC BY 3.0","settings":SETTINGS,"reference_polarity":"black=gap, white=cell foreground","status":"exploratory fixed-parameter baseline; not held-out validation or paired closure assessment","datasets":sets}
+    Path(a.output).write_text(json.dumps(report,indent=2,allow_nan=False),encoding="utf-8")
+    print(json.dumps([{k:v for k,v in s.items() if k not in ("rows","archive_members","failures")} for s in sets],indent=2))
+    if not any(s["evaluated"] for s in sets):raise SystemExit(2)
+if __name__=="__main__":main()

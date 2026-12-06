@@ -1,0 +1,27 @@
+name: BBBC019 real scratch baseline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'benchmarks/bbbc019_scratch.py'
+      - '.github/workflows/real-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  bbbc019:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e .
+      - run: python benchmarks/bbbc019_scratch.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bbbc019-scratch-report
+          path: bbbc019_report.json

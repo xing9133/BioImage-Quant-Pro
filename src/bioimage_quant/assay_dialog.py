@@ -1,7 +1,7 @@
 """CPU assay-specific job editor; JSON remains the reproducible source of truth."""
 import json,queue,threading
 import tkinter as tk
-from tkinter import ttk,filedialog,messagebox
+from tkinter import ttk,filedialog,messagebox,simpledialog
 from pathlib import Path
 from datetime import datetime
 from .assay_runner import run_job
@@ -26,6 +26,42 @@ def open_dialog(parent):
         if assay.get()=="edu":case["signal"]="REPLACE_WITH_EDU_CHANNEL"
         if assay.get()=="scratch_pair":case.update(later="REPLACE_WITH_LATER_IMAGE",elapsed_hours=24)
         text.delete("1.0","end");text.insert("1.0",json.dumps({"schema":1,"assay":assay.get(),"settings":DEFAULTS[assay.get()],"cases":[case]},indent=2,ensure_ascii=False))
+    def add_samples():
+        if busy[0]:return
+        try:
+            data=json.loads(text.get("1.0","end"))
+            if data["schema"]!=1 or data["assay"] not in DEFAULTS:raise ValueError("Invalid job")
+            group=simpledialog.askstring("分组","输入分组（推荐盲法编号）",parent=win)
+            if not group:return
+            rep=simpledialog.askstring("重复ID","输入同一生物学重复编号",parent=win)
+            if not rep:return
+            paths=filedialog.askopenfilenames(parent=win,title="选择同一重复的原图/DAPI")
+            if not paths:return
+            cases=[c for c in data["cases"] if c.get("image")!="REPLACE_WITH_LOCAL_PATH"]
+            used={c["field"] for c in cases if c["replicate"]==rep}
+            for path in paths:
+                idx=1
+                while str(idx) in used:idx+=1
+                c={"group":group,"replicate":rep,"field":str(idx),"image":str(Path(path).resolve())}
+                if data["assay"]=="edu":
+                    q=filedialog.askopenfilename(parent=win,title="配对 EdU: "+Path(path).name)
+                    if not q:return
+                    c["signal"]=str(Path(q).resolve())
+                if data["assay"]=="scratch_pair":
+                    q=filedialog.askopenfilename(parent=win,title="配对后续时间点: "+Path(path).name)
+                    if not q:return
+                    h=simpledialog.askfloat("时间","距基线小时数",minvalue=.000001,parent=win)
+                    if h is None:return
+                    c.update(later=str(Path(q).resolve()),elapsed_hours=h)
+                if messagebox.askyesno("排除区域","是否为该视野选择排除掩膜？",parent=win):
+                    q=filedialog.askopenfilename(parent=win,title="同尺寸掩膜，非零像素排除")
+                    if not q:return
+                    c["exclude"]=str(Path(q).resolve())
+                cases.append(c);used.add(str(idx))
+            data["cases"]=cases
+            text.delete("1.0","end");text.insert("1.0",json.dumps(data,indent=2,ensure_ascii=False))
+            status.set(f"已添加；当前任务 {len(cases)} 个视野。")
+        except Exception as exc:messagebox.showerror("导入失败",str(exc),parent=win)
     def load():
         p=filedialog.askopenfilename(parent=win,filetypes=[("JSON","*.json")])
         if p:
@@ -59,6 +95,6 @@ def open_dialog(parent):
         win.after(100,poll)
     def close():
         if not busy[0]:win.destroy()
-    for name,action in [("生成模板",template),("载入任务",load),("保存任务",save),("批量运行",run)]:ttk.Button(bar,text=name,command=action).pack(side="left")
+    for name,action in [("生成模板",template),("添加样本/配对",add_samples),("载入任务",load),("保存任务",save),("批量运行",run)]:ttk.Button(bar,text=name,command=action).pack(side="left")
     ttk.Label(win,textvariable=status,wraplength=850).pack(fill="x")
     win.protocol("WM_DELETE_WINDOW",close);template();win.after(100,poll)
