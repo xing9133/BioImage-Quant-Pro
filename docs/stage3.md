@@ -8,3 +8,5 @@
 - Stage 3.9 methods text is generated from effective settings, not a declaration of publication validation. Need visual assay-specific UI and manual editing integration, blind reference and ImageJ comparisons. No upstream source copied.
 
 V0.4.1: local file-picker sample pairing (JSON still source of truth). Added independent BBBC019 scratch benchmark CI using TScratch and SN15 archives; fixed settings/polarity, no reference-based tuning, explicit pairing failures and hashes. License CC BY 3.0; only results redistributed. No successful external run assumed until verified.
+
+First external run 47657807542: TScratch archive read, no matching original/mask names; SN15 exceeds original 50 MB limit. No real samples evaluated. Retry records all non-metadata members and increases bounded archive limit to 150 MB; do not match ambiguous paths or change reference polarity based on scores.

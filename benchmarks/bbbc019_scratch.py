@@ -28,6 +28,7 @@ def evaluate_zip(name,raw):
     rows=[];failures=[]
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         members=z.namelist();pairs=pair_members(members)
+        print("Archive image members:",json.dumps([n for n in members if not n.endswith("/") and "__MACOSX" not in n and not Path(n).name.startswith(".")],ensure_ascii=False))
         for src,mask in pairs:
             try:
                 with Image.open(io.BytesIO(z.read(src))) as im:
@@ -45,7 +46,7 @@ def evaluate_zip(name,raw):
                 a,b=int(ref.sum()),int(pred.sum());i=int((ref&pred).sum())
                 rows.append({"image":src,"reference":mask,"shape":list(image.shape),"source_conversion":conversion,"reference_gap_px2":a,"predicted_gap_px2":b,"dice":2*i/(a+b) if a+b else 1.,"iou":i/(a+b-i) if a+b-i else 1.,"area_absolute_error_px2":abs(a-b),"area_relative_error_percent":100*abs(a-b)/a if a else None})
             except Exception as exc:failures.append({"image":src,"error":str(exc)})
-    return {"dataset":name,"sha256":hashlib.sha256(raw).hexdigest(),"expected_pairs":{"TScratch":24,"SN15":54}[name],"paired":len(pairs),"evaluated":len(rows),"archive_members":members[:40],"failures":failures,"mean_dice":mean(r["dice"] for r in rows) if rows else None,"median_dice":median(r["dice"] for r in rows) if rows else None,"rows":rows}
+    return {"dataset":name,"sha256":hashlib.sha256(raw).hexdigest(),"expected_pairs":{"TScratch":24,"SN15":54}[name],"paired":len(pairs),"evaluated":len(rows),"archive_members":[n for n in members if "__MACOSX" not in n],"failures":failures,"mean_dice":mean(r["dice"] for r in rows) if rows else None,"median_dice":median(r["dice"] for r in rows) if rows else None,"rows":rows}
 def main():
     p=argparse.ArgumentParser();p.add_argument("--output",default="bbbc019_report.json");p.add_argument("--local-dir");a=p.parse_args()
     sets=[]
@@ -54,8 +55,8 @@ def main():
             if a.local_dir:raw=(Path(a.local_dir)/(name+".zip")).read_bytes()
             else:
                 req=urllib.request.Request(url,headers={"User-Agent":"BioImage-Quant-Pro research benchmark"})
-                with urllib.request.urlopen(req,timeout=45) as response:raw=response.read(50_000_001)
-                if len(raw)>50_000_000:raise ValueError("Archive exceeds download budget")
+                with urllib.request.urlopen(req,timeout=45) as response:raw=response.read(150_000_001)
+                if len(raw)>150_000_000:raise ValueError("Archive exceeds download budget")
             sets.append(evaluate_zip(name,raw))
         except Exception as exc:sets.append({"dataset":name,"error":f"{type(exc).__name__}: {exc}","evaluated":0})
     report={"source":"https://bbbc.broadinstitute.org/BBBC019","license":"CC BY 3.0","settings":SETTINGS,"reference_polarity":"black=gap, white=cell foreground","status":"exploratory fixed-parameter baseline; not held-out validation or paired closure assessment","datasets":sets}
