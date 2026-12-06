@@ -1,0 +1,6 @@
+# Stage 4 early CPU implementation
+- YX native unsigned 8/16-bit and explicit CYX TIFF channel indexes; no implicit Z/T projection or channel inference; separate aligned planes supported. No vendor-native CZI/LIF/ND2 reader.
+- IF: per-nucleus raw MFI, RawIntDen, CTCF=RawIntDen − pixel count × background raw intensity, fixed threshold positive nuclear fraction/count, full ROI and nuclear aggregate intensity, positive signal area and saturation fraction. Physical area not used for raw integrated intensity. Negative corrected intensities retained. Nuclear positivity is not whole-cell positivity. IF label edits recompute signal metrics.
+- Coloc: full ROI Pearson and thresholded Manders with nonnegative background subtraction, undefined ratios blank. No evidence of interaction or uptake from 2D overlap. No derived-mask painting.
+- N/C: explicit independently generated matched-ID nuclear and cell masks; cytoplasm=cell minus nucleus; corrected mean ratio, undefined when denominator nonpositive. No automatic cytoplasm boundary estimation.
+- JSON and existing batch/report UI; CYX indexes edited in JSON. No dedicated multi-channel viewer, automated registration or arbitrary multichannel single-cell table yet. Synthetic tests only, not biological validation.

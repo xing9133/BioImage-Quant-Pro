@@ -23,7 +23,7 @@ def adaptive_gap(image,mode="multiscale",window=21,factor=1.,closing=7,roi=None,
     if mode=="multiscale":
         texture=(sd(window)+sd(window//2*2+1 if window==5 else max(3,window//2//2*2+1)))/2
     elif mode=="gradient":
-        gx=ndi.sobel(a,axis=1)/8;gy=ndi.sobel(a,axis=0)/8
+        gx=np.diff(a,axis=1,append=a[:,-1:]);gy=np.diff(a,axis=0,append=a[-1:,:])
         texture=ndi.uniform_filter(np.hypot(gx,gy),size=window)
     else:
         # Quantize for texture feature ONLY, never for fluorescence measurement.

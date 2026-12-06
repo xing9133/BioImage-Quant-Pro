@@ -12,10 +12,13 @@ DEFAULTS={
 "colony":{"parameters":{"threshold":.15,"min_area":100,"watershed":False},"plated_cells":None},
 "scratch":{"threshold":.03,"window":15,"closing":3,"orientation":"vertical","pixel_size_um":None},
 "scratch_pair":{"threshold":.03,"window":15,"closing":3,"orientation":"vertical","pixel_size_um":None},
+"if":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"background":0,"min_area":20},
+"coloc":{"threshold_a":100,"threshold_b":100,"background_a":0,"background_b":0},
+"nc":{"background":0},
 "edu":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"min_area":20,"seed_distance":8,"watershed":True,"pixel_size_um":None}}
 
 def open_dialog(parent):
-    win=tk.Toplevel(parent);win.title("Stage 3 常规实验 | CPU")
+    win=tk.Toplevel(parent);win.title("Stage 3–4 常规实验与免疫荧光 | CPU")
     win.geometry("900x650")
     assay=tk.StringVar(value="transwell");status=tk.StringVar(value="选择实验，填写设置和样本配对。所有结果未复核。")
     bar=ttk.Frame(win);bar.pack(fill="x")
@@ -24,7 +27,8 @@ def open_dialog(parent):
     events=queue.Queue();busy=[False]
     def template():
         case={"group":"G1","replicate":"R1","field":"1","image":"REPLACE_WITH_LOCAL_PATH"}
-        if assay.get()=="edu":case["signal"]="REPLACE_WITH_EDU_CHANNEL"
+        if assay.get() in ("edu","if","coloc"):case["signal"]="REPLACE_WITH_SIGNAL_CHANNEL"
+        if assay.get()=="nc":case.update(nuclei="REPLACE_WITH_NUCLEAR_LABELS",cells="REPLACE_WITH_CELL_LABELS")
         if assay.get()=="scratch_pair":case.update(later="REPLACE_WITH_LATER_IMAGE",elapsed_hours=24)
         text.delete("1.0","end");text.insert("1.0",json.dumps({"schema":1,"assay":assay.get(),"settings":DEFAULTS[assay.get()],"cases":[case]},indent=2,ensure_ascii=False))
     def add_samples():
@@ -44,10 +48,15 @@ def open_dialog(parent):
                 idx=1
                 while str(idx) in used:idx+=1
                 c={"group":group,"replicate":rep,"field":str(idx),"image":str(Path(path).resolve())}
-                if data["assay"]=="edu":
+                if data["assay"] in ("edu","if","coloc"):
                     q=filedialog.askopenfilename(parent=win,title="配对 EdU: "+Path(path).name)
                     if not q:return
                     c["signal"]=str(Path(q).resolve())
+                if data["assay"]=="nc":
+                    for key in ("nuclei","cells"):
+                        q=filedialog.askopenfilename(parent=win,title="选择 "+key+" 标签TIFF: "+Path(path).name)
+                        if not q:return
+                        c[key]=str(Path(q).resolve())
                 if data["assay"]=="scratch_pair":
                     q=filedialog.askopenfilename(parent=win,title="配对后续时间点: "+Path(path).name)
                     if not q:return

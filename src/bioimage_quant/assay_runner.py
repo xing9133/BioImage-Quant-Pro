@@ -11,17 +11,22 @@ from openpyxl import Workbook
 from . import __version__
 from .core import Parameters
 from .cell_assays import stained,scratch,closure,edu
+from .fluorescence import immunofluorescence,colocalization,nuclear_cytoplasmic
 from .workspace import digest,write_json,now
 from .reporting import _table
 from .segmentation import boundaries
 
-def load_plane(path):
+def load_plane(path,channel=None):
     raw=Path(path).read_bytes()
     if Path(path).suffix.lower() in (".tif",".tiff"):
         with tifffile.TiffFile(io.BytesIO(raw)) as f:
-            if len(f.series)!=1 or f.series[0].axes!="YX":raise ValueError("Require explicit single YX TIFF series")
-            a=f.series[0].asarray()
+            if len(f.series)!=1:raise ValueError("Require single TIFF series")
+            series=f.series[0]
+            if series.axes=="YX" and channel is None:a=series.asarray()
+            elif series.axes=="CYX" and type(channel) is int and 0<=channel<series.shape[0]:a=series.asarray()[channel]
+            else:raise ValueError("Require YX or explicit channel index for CYX TIFF; no Z/T projection")
     else:
+        if channel is not None:raise ValueError("Channel selection requires CYX TIFF")
         with Image.open(io.BytesIO(raw)) as im:
             if getattr(im,"n_frames",1)!=1 or im.mode!="L":raise ValueError("Require grayscale PNG or native YX TIFF")
             a=np.array(im)
@@ -52,7 +57,7 @@ def visualize(image,labels,positive=None):
     return rgb
 
 def methods(assay,effective):
-    descriptions={"transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
+    descriptions={"if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
 def analyze_case(assay,case,settings,out,correction=None):
@@ -60,8 +65,11 @@ def analyze_case(assay,case,settings,out,correction=None):
     if 'corrected_labels' in config:raise ValueError('Use verified correction workflow')
     overrides={} if correction is None else correction['labels']
     def read(key,rgb=False):
-        path=case[key];a,h=(load_rgb_local if rgb else load_plane)(path)
+        path=case[key];channel=case.get(key+"_channel")
+        if rgb and channel is not None:raise ValueError("RGB input cannot select channel")
+        a,h=load_rgb_local(path) if rgb else load_plane(path,channel)
         source[key]={"path":str(Path(path).resolve()),"sha256":h,"shape":list(a.shape),"dtype":str(a.dtype)}
+        if channel is not None:source[key]["channel"]=channel
         return a
     exclude=None
     if case.get("exclude"):
@@ -87,6 +95,17 @@ def analyze_case(assay,case,settings,out,correction=None):
         image=read("image")
         signal=read("signal")
         result=edu(image,signal,corrected_labels=overrides.get('labels'),**config)
+    elif assay=="if":
+        image=read("image");signal=read("signal")
+        result=immunofluorescence(image,signal,corrected_labels=overrides.get("labels"),**config)
+    elif assay=="coloc":
+        if correction is not None:raise ValueError("Colocalization review requires ROI/threshold recalibration, not label painting")
+        image=read("image");signal=read("signal")
+        result=colocalization(image,signal,**config)
+    elif assay=="nc":
+        if correction is not None:raise ValueError("Compartment review requires paired mask editing")
+        image=read("image");nuclei=read("nuclei");cells=read("cells")
+        result=nuclear_cytoplasmic(image,nuclei,cells,**config)
     else:raise ValueError("Unknown assay")
     if correction is not None:
         if source!=correction["sources"]:raise ValueError("Source changed since baseline")
@@ -116,7 +135,7 @@ def analyze_case(assay,case,settings,out,correction=None):
 def run_job(config,output,progress=None,review_root=None):
     if config.get("schema")!=1:raise ValueError("Unsupported job schema")
     assay=config["assay"];settings=config["settings"];cases=config["cases"]
-    if assay not in ("transwell","colony","scratch","scratch_pair","edu") or not cases:raise ValueError("Unknown assay or empty job")
+    if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc") or not cases:raise ValueError("Unknown assay or empty job")
     keys=set();reps={};paths=set()
     for c in cases:
         for k in ("group","replicate","field","image"):
