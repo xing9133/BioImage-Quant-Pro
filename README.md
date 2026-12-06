@@ -77,3 +77,5 @@ V0.8.8: per-field rectangular ROI selection on original pixels, source-preservin
 V0.8.9 adds offline Chinese help (F1), contextual error guidance, reduced toolbar/row spacing and a compact-window GUI smoke test. See docs/使用手册.md. Research preview, not a validated public release.
 
 V0.9.0 beta 1 engineering preview: per-user Inno Setup installer workflow (install, frozen GUI/CPU smoke, uninstall), local reference CSV validation CLI. Example: bioimage-quant-validate job.json reference.csv --metric object_count --output validation01. Reference columns group,replicate,field,value[,mask]. Independent replicate agreement, field mask evaluation, no automatic approval. See docs/validation-plan.md. No public release authorization.
+
+V0.9.1 development: real ImageJ 1.54p Otsu/EDM/ParticleAnalyzer comparison on BBBC039 official 50-image test set, previously evaluated. Optional AI CPU acceptance on predeclared BBBC039 smoke subset using upstream weights (not bundled). Results pending CI. Prior Beta 1 installer install/start/CPU/uninstall passed (run 47668278747).

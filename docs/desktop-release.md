@@ -14,3 +14,5 @@ V0.8.8 adds rectangular per-case ROI (overrides global ROI, including explicit n
 V0.8.9: offline Chinese help and documentation, contextual error guidance retaining technical details, compact-window GUI smoke. Windows real-machine scaling acceptance still pending.
 
 V0.9.0b1: installer workflow with per-user install and uninstall checks on CI; unsigned engineering preview only. Installer uses English wizard for now; app retains Chinese UI. Local reference validation measures independent-repeat ICC(A,1), bias, MAE, MAPE and Bland–Altman limits; optional instance masks Dice/F1. Actual new real assay validation remains pending.
+
+Beta 1 Windows installer build, per-user install, actual installed GUI + CPU smoke and uninstall passed on CI run 47668278747 (installer artifact 15995344563). No real Windows 10/11 user interaction or signing acceptance yet.

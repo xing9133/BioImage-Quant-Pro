@@ -1,0 +1,31 @@
+name: ImageJ real-image cross-check
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'benchmarks/ImageJReference.java'
+      - 'benchmarks/imagej_comparison.py'
+      - '.github/workflows/imagej-reference.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pip install -e .
+      - run: curl --fail --location --retry 2 https://repo.maven.apache.org/maven2/net/imagej/ij/1.54p/ij-1.54p.jar -o ij.jar
+      - run: python benchmarks/imagej_comparison.py ij.jar
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imagej-real-comparison
+          path: imagej-comparison.json

@@ -1,0 +1,40 @@
+name: Optional AI CPU acceptance
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'benchmarks/ai_cpu_acceptance.py'
+      - '.github/workflows/optional-ai-cpu.yml'
+permissions:
+  contents: read
+jobs:
+  inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [stardist, cellpose]
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+      OMP_NUM_THREADS: '2'
+      TF_NUM_INTRAOP_THREADS: '2'
+      TF_NUM_INTEROP_THREADS: '2'
+      TF_CPP_MIN_LOG_LEVEL: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - if: matrix.engine == 'stardist'
+        run: pip install -e . 'stardist==0.9.1' 'tensorflow-cpu==2.16.2'
+      - if: matrix.engine == 'cellpose'
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . 'cellpose==4.0.8'
+      - run: python benchmarks/ai_cpu_acceptance.py ${{ matrix.engine }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.engine }}-cpu-report
+          path: ${{ matrix.engine }}-cpu-report.json
