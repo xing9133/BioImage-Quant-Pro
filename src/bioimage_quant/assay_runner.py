@@ -40,6 +40,12 @@ def load_rgb_local(path):
         if im.mode!="RGB" or getattr(im,"n_frames",1)!=1:raise ValueError("Require single RGB image")
         return np.array(im),digest(raw)
 
+def native(value):
+    if isinstance(value,np.generic):return value.item()
+    if isinstance(value,dict):return {k:native(v) for k,v in value.items()}
+    if isinstance(value,(list,tuple)):return [native(v) for v in value]
+    return value
+
 def table_csv(path,rows):
     keys=list(dict.fromkeys(k for row in rows for k in row))
     with path.open("x",encoding="utf-8",newline="") as f:
@@ -146,7 +152,7 @@ def analyze_case(assay,case,settings,out,correction=None):
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
         elif k=="per_cell":table_csv(out/"per_cell.csv",v)
         else:write_json(out/(k+".json"),v)
-    report={"schema":1,"assay":assay,"algorithm":assay+"-cpu-v1","software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":result.effective,"metrics":result.metrics,"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
+    report={"schema":1,"assay":assay,"algorithm":assay+"-cpu-v1","software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":native(result.effective),"metrics":native(result.metrics),"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
     method=methods(assay,result.effective)
     if correction is not None:
         report["baseline_manifest_sha256"]=correction["baseline_sha256"]

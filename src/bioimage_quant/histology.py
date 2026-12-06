@@ -18,24 +18,29 @@ def optical_density(rgb,white=(255,255,255)):
     return np.maximum(-np.log((a.astype(np.float32)+1)/(w.astype(np.float32)+1)),0)
 
 def deconvolve(rgb,white=(255,255,255),h_vector=DEFAULT_H,dab_vector=DEFAULT_DAB):
-    od=optical_density(rgb,white)
+    a=np.asarray(rgb)
+    if a.ndim!=3 or a.shape[-1]!=3 or a.dtype!=np.uint8 or not a.size or a.shape[0]*a.shape[1]>16000000:raise ValueError("Require RGB uint8 <=16M pixels")
     v=np.asarray([h_vector,dab_vector],dtype=float)
     if v.shape!=(2,3) or not np.all(np.isfinite(v)) or np.any(v<0) or np.any(np.linalg.norm(v,axis=1)==0):raise ValueError("Invalid stain vectors")
     v/=np.linalg.norm(v,axis=1,keepdims=True)
     if np.linalg.cond(v)>20:raise ValueError("Stain vectors too similar")
-    # Exact nonnegative least-squares solution for two nonnegative basis vectors:
-    # compare unconstrained interior solution against both nonnegative axes.
-    flat=od.reshape(-1,3)
-    c=flat@np.linalg.pinv(v)
-    h=np.maximum(flat@v[0],0);d=np.maximum(flat@v[1],0)
-    invalid=np.any(c<0,axis=1)
-    if invalid.any():
-        use_h=h[invalid]>=d[invalid]
-        c[invalid,0]=np.where(use_h,h[invalid],0)
-        c[invalid,1]=np.where(use_h,0,d[invalid])
-    fit=c@v
-    resid=np.sqrt(np.mean((flat-fit)**2,axis=1)).reshape(rgb.shape[:2])
-    return c[:,0].reshape(rgb.shape[:2]).astype(np.float32),c[:,1].reshape(rgb.shape[:2]).astype(np.float32),resid.astype(np.float32),v.tolist()
+    hmap=np.empty(a.shape[:2],np.float32);dmap=np.empty_like(hmap);rmap=np.empty_like(hmap)
+    inv=np.linalg.pinv(v)
+    # Bound temporary linear algebra buffers; pointwise unmixing needs no tile overlap.
+    step=max(1,262144//a.shape[1])
+    for y in range(0,a.shape[0],step):
+        sl=slice(y,y+step)
+        flat=optical_density(a[sl],white).reshape(-1,3)
+        c=flat@inv
+        h=np.maximum(flat@v[0],0);d=np.maximum(flat@v[1],0)
+        invalid=np.any(c<0,axis=1)
+        if invalid.any():
+            use_h=h[invalid]>=d[invalid]
+            c[invalid,0]=np.where(use_h,h[invalid],0)
+            c[invalid,1]=np.where(use_h,0,d[invalid])
+        resid=np.sqrt(np.mean((flat-c@v)**2,axis=1))
+        hmap[sl]=c[:,0].reshape(hmap[sl].shape);dmap[sl]=c[:,1].reshape(dmap[sl].shape);rmap[sl]=resid.reshape(rmap[sl].shape)
+    return hmap,dmap,rmap,v.tolist()
 
 def _valid_threshold(t,name):
     if not math.isfinite(t) or t<0:raise ValueError("Invalid "+name)

@@ -1,0 +1,27 @@
+name: BBBC039 nuclei benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'benchmarks/bbbc039_nuclei.py'
+      - '.github/workflows/nuclei-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e .
+      - run: python benchmarks/bbbc039_nuclei.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bbbc039-nuclei-report
+          path: bbbc039_report.json
