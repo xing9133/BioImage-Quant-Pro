@@ -1,6 +1,6 @@
 # BioImage Quant Pro 科研图像智能定量工作站
 
-**v0.8.0-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
+**v0.8.1-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
 
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
@@ -8,7 +8,7 @@ CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Pytho
 ```sh
 python -m pip install -e ".[test]"
 python -m pytest -q
-python -m bioimage_quant.desktop
+python -m bioimage_quant.modern_ui
 ```
 Or run `bioimage-quant-gui`. Original single-image CLI remains available:
 ```sh
@@ -61,3 +61,5 @@ Stage 6–7: microglia (IBA1 + optional soma label TIFF, skeleton graph, morphol
 V0.7.1: vectorized Sholl crossings, soma/skeleton and marker merge overlays, separate field and independent replicate curve sheets. Incomplete/unsupported radii and rings are blank, not zero. Ring summaries pool nonoverlapping complete-support plaque shell pixels within a field; replicate means weight fields equally. Local reference evaluation: python benchmarks/microglia_local.py job.json --output report.json (independent instance labels required).
 
 Stage 8–9: golgi dark foreground candidates with 2D skeleton/optional explicit soma Sholl; standalone manual spine trace/Western blot rectangle jobs via bioimage-quant-annotations job.json --output run01. Native intensity, explicit background, saturation flags, within-lane ratios, original hashes and overlays. No automatic spine classification, axon/dendrite distinction or band identification; visual annotation UI under development.
+
+Modern workbench: bioimage-quant-gui. Categorized sidebar, editable parameter forms, sample table, original/overlay views, worker-based preview/batch and existing reviewed workflow; visual WB rectangle and spine point annotation. Advanced marker names and unsupported fields still available through imported job JSON; legacy desktop retained. Free research preview intent; public distribution requires license/dependency audit. See docs/desktop-release.md.

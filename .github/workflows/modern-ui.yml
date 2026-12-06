@@ -1,0 +1,31 @@
+name: Modern desktop UI
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/bioimage_quant/modern_ui.py'
+      - 'src/bioimage_quant/annotation_ui.py'
+      - 'tests/test_modern_ui.py'
+      - '.github/workflows/modern-ui.yml'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+      BIOIMAGE_GUI_SMOKE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y python3-tk xvfb xauth fonts-noto-cjk
+      - run: python -m pip install -e ".[test]"
+      - run: xvfb-run -a -s "-screen 0 1600x1000x24" python -m pytest -q tests/test_modern_ui.py
+      - run: xvfb-run -a -s "-screen 0 1600x1000x24" python scripts/modern_screenshot.py modern-workbench.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modern-workbench-screenshot
+          path: modern-workbench.png

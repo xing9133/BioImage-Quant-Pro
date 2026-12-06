@@ -1,0 +1,28 @@
+import os
+import pytest
+from bioimage_quant.modern_ui import defaults,flatten,put,parse_value,NAMES
+
+def test_form_defaults():
+    for assay in NAMES:
+        d=defaults(assay);out={}
+        for path,v in flatten(d):
+            raw=v if isinstance(v,bool) else "" if v is None else ", ".join(map(str,v)) if isinstance(v,list) else str(v)
+            put(out,path,parse_value(raw,v,path))
+        assert out==d
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_modern_start(tmp_path):
+    import tkinter as tk
+    from bioimage_quant.modern_ui import Workbench
+    from PIL import Image
+    import numpy as np
+    root=tk.Tk()
+    try:
+        app=Workbench(root);root.update_idletasks();root.update()
+        assert len(app.nav_buttons)==19-0
+        p=tmp_path/"demo.png";Image.fromarray(np.full((80,80,3),235,np.uint8)).save(p)
+        app.cases=[{"group":"G1","replicate":"R1","field":"1","image":str(p)}];app.refresh();root.update()
+        assert app.config()["cases"][0]["image"]==str(p)
+        assert app.preview_image is not None
+    finally:
+        app.tmp.cleanup();root.destroy()
