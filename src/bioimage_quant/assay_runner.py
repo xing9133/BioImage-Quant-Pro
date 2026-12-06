@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from . import __version__
 from .core import Parameters
 from .cell_assays import stained,scratch,closure,edu
-from .fluorescence import immunofluorescence,colocalization,nuclear_cytoplasmic
+from .fluorescence import immunofluorescence,colocalization,nuclear_cytoplasmic,multichannel_if
 from .workspace import digest,write_json,now
 from .reporting import _table
 from .segmentation import boundaries
@@ -57,7 +57,7 @@ def visualize(image,labels,positive=None):
     return rgb
 
 def methods(assay,effective):
-    descriptions={"if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
+    descriptions={"if_multi":"Shared nuclear masks with native-intensity per-marker fluorescence and pairwise nuclear co-positivity.","if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
 def analyze_case(assay,case,settings,out,correction=None):
@@ -89,6 +89,7 @@ def analyze_case(assay,case,settings,out,correction=None):
             result.metrics.update(closure(result,other,float(case["elapsed_hours"])))
             result.extra["later_labels"]=other.labels
             result.extra["later_metrics"]=other.metrics
+            result.extra["later_adaptive_info"]=other.extra.get("adaptive_info")
             result.extra["later_overlay"]=visualize(later,other.labels)
             result.warnings.extend(other.warnings)
     elif assay=="edu":
@@ -98,6 +99,11 @@ def analyze_case(assay,case,settings,out,correction=None):
     elif assay=="if":
         image=read("image");signal=read("signal")
         result=immunofluorescence(image,signal,corrected_labels=overrides.get("labels"),**config)
+    elif assay=="if_multi":
+        image=read("image")
+        marker_settings=config.pop("marker_settings")
+        channels={name:read("marker_"+name) for name in marker_settings}
+        result=multichannel_if(image,channels,marker_settings,corrected_labels=overrides.get("labels"),**config)
     elif assay=="coloc":
         if correction is not None:raise ValueError("Colocalization review requires ROI/threshold recalibration, not label painting")
         image=read("image");signal=read("signal")
@@ -135,7 +141,7 @@ def analyze_case(assay,case,settings,out,correction=None):
 def run_job(config,output,progress=None,review_root=None):
     if config.get("schema")!=1:raise ValueError("Unsupported job schema")
     assay=config["assay"];settings=config["settings"];cases=config["cases"]
-    if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc") or not cases:raise ValueError("Unknown assay or empty job")
+    if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc","if_multi") or not cases:raise ValueError("Unknown assay or empty job")
     keys=set();reps={};paths=set()
     for c in cases:
         for k in ("group","replicate","field","image"):

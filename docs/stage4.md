@@ -4,3 +4,5 @@
 - Coloc: full ROI Pearson and thresholded Manders with nonnegative background subtraction, undefined ratios blank. No evidence of interaction or uptake from 2D overlap. No derived-mask painting.
 - N/C: explicit independently generated matched-ID nuclear and cell masks; cytoplasm=cell minus nucleus; corrected mean ratio, undefined when denominator nonpositive. No automatic cytoplasm boundary estimation.
 - JSON and existing batch/report UI; CYX indexes edited in JSON. No dedicated multi-channel viewer, automated registration or arbitrary multichannel single-cell table yet. Synthetic tests only, not biological validation.
+
+V0.5.1: multichannel IF with 1–8 explicitly selected marker planes, shared nuclear label IDs, raw intensity/CTCF/positive classification, pairwise nuclear co-positivity, native source hashes and marker channel selectors, GUI marker display and remeasurement. Separate full-cell masks needed for extranuclear analysis. No vendor reader or automated cell segmentation yet.

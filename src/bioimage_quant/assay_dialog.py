@@ -12,6 +12,7 @@ DEFAULTS={
 "colony":{"parameters":{"threshold":.15,"min_area":100,"watershed":False},"plated_cells":None},
 "scratch":{"threshold":.03,"window":15,"closing":3,"orientation":"vertical","pixel_size_um":None},
 "scratch_pair":{"threshold":.03,"window":15,"closing":3,"orientation":"vertical","pixel_size_um":None},
+"if_multi":{"nuclear_threshold":100,"min_area":20,"marker_settings":{"MarkerA":{"threshold":100,"background":0},"MarkerB":{"threshold":100,"background":0}}},
 "if":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"background":0,"min_area":20},
 "coloc":{"threshold_a":100,"threshold_b":100,"background_a":0,"background_b":0},
 "nc":{"background":0},
@@ -28,6 +29,7 @@ def open_dialog(parent):
     def template():
         case={"group":"G1","replicate":"R1","field":"1","image":"REPLACE_WITH_LOCAL_PATH"}
         if assay.get() in ("edu","if","coloc"):case["signal"]="REPLACE_WITH_SIGNAL_CHANNEL"
+        if assay.get()=="if_multi":case.update(marker_MarkerA="REPLACE_WITH_MARKER_A",marker_MarkerB="REPLACE_WITH_MARKER_B")
         if assay.get()=="nc":case.update(nuclei="REPLACE_WITH_NUCLEAR_LABELS",cells="REPLACE_WITH_CELL_LABELS")
         if assay.get()=="scratch_pair":case.update(later="REPLACE_WITH_LATER_IMAGE",elapsed_hours=24)
         text.delete("1.0","end");text.insert("1.0",json.dumps({"schema":1,"assay":assay.get(),"settings":DEFAULTS[assay.get()],"cases":[case]},indent=2,ensure_ascii=False))
@@ -52,6 +54,11 @@ def open_dialog(parent):
                     q=filedialog.askopenfilename(parent=win,title="配对 EdU: "+Path(path).name)
                     if not q:return
                     c["signal"]=str(Path(q).resolve())
+                if data["assay"]=="if_multi":
+                    for name in data["settings"]["marker_settings"]:
+                        q=filedialog.askopenfilename(parent=win,title="选择 "+name+": "+Path(path).name)
+                        if not q:return
+                        c["marker_"+name]=str(Path(q).resolve())
                 if data["assay"]=="nc":
                     for key in ("nuclei","cells"):
                         q=filedialog.askopenfilename(parent=win,title="选择 "+key+" 标签TIFF: "+Path(path).name)

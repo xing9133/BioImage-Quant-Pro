@@ -82,3 +82,48 @@ def nuclear_cytoplasmic(signal,nuclei,cell_labels,background=0.,roi=None,exclude
         rows.append({"label":int(i),"nuclear_area_px2":n["area_px2"],"cytoplasmic_area_px2":c["area_px2"],"nuclear_mfi_corrected":nm,"cytoplasmic_mfi_corrected":cm,"nuclear_ctcf":n["ctcf"],"cytoplasmic_ctcf":c["ctcf"],"nc_ratio":ratio})
     valid=[r["nc_ratio"] for r in rows if r["nc_ratio"] is not None]
     return AssayOutput(nuclei.astype(np.int32),rows,{"cell_count":len(rows),"valid_nc_ratio_count":len(valid),"mean_nc_ratio":float(np.mean(valid)) if valid else None},{"background_raw":bg,"roi":list(roi),"compartment_source":"explicit aligned same-ID labels"},["No inferred cytoplasm from nuclear dilation. Requires independently validated whole-cell and nuclear masks; nonpositive cytoplasmic MFI gives undefined ratio."],{"roi":region,"cytoplasmic_labels":cyto.astype(np.int32),"whole_cell_labels":cell_labels.astype(np.int32)})
+
+
+def multichannel_if(dapi,channels,marker_settings,nuclear_threshold,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None):
+    """Shared nuclear labels for 1–8 aligned markers, with explicit per-marker thresholds."""
+    import re
+    from itertools import combinations
+    dapi=_plane(dapi)
+    if not 1<=len(channels)<=8 or set(channels)!=set(marker_settings):
+        raise ValueError("Specify 1–8 matching channels and marker settings")
+    if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}",k) for k in channels):
+        raise ValueError("Marker names must be ASCII identifiers")
+    nt=_threshold(nuclear_threshold,dapi)
+    p=Parameters(min_area=min_area,seed_distance=seed_distance,watershed=watershed,pixel_size_um=pixel_size_um)
+    region,roi=_region(dapi.shape,roi,exclude)
+    labels=separate((dapi>=nt)&region,p)
+    if corrected_labels is not None:labels=checked_labels(corrected_labels,region)
+    objects,m=_metrics(labels,region,p)
+    n=int(labels.max());counts=np.bincount(labels.ravel(),minlength=n+1)
+    m["nuclear_count"]=n;positive={};effective={}
+    for name in sorted(channels):
+        signal=_plane(channels[name])
+        if signal.shape!=dapi.shape:raise ValueError("All marker channels must share nuclear image shape")
+        settings=marker_settings[name]
+        if set(settings)-{"threshold","background","positive_fraction"}:raise ValueError("Unknown marker setting")
+        t=_threshold(settings["threshold"],signal)
+        bg=_background(settings.get("background",0),signal)
+        frac=settings.get("positive_fraction",.5)
+        if not 0<frac<=1:raise ValueError("Positive fraction in (0,1]")
+        sums=np.bincount(labels.ravel(),weights=signal.ravel(),minlength=n+1)
+        hits=np.bincount(labels.ravel(),weights=(signal>=t).ravel(),minlength=n+1)
+        pos=np.zeros(n+1,bool)
+        for row in objects:
+            i=row["label"];count=int(counts[i]);total=float(sums[i]);f=float(hits[i]/count)
+            pos[i]=f>=frac
+            row.update({name+"_mfi_raw":total/count,name+"_intden_raw":total,name+"_ctcf":total-count*bg,name+"_positive_fraction":f,name+"_positive":bool(pos[i])})
+        positive[name]=pos
+        m.update({name+"_positive_nuclear_count":int(pos.sum()),name+"_positive_nuclear_percent":100*int(pos.sum())/n if n else None})
+        m.update({name+"_field_"+k:v for k,v in intensity(signal,region,bg).items()})
+        effective[name]={"threshold_raw":t,"background_raw":bg,"positive_fraction":frac,"dtype":str(signal.dtype)}
+    for a,b in combinations(sorted(positive),2):
+        count=int((positive[a]&positive[b]).sum())
+        prefix=f"pair_{len(a)}_{a}_{b}"
+        m[prefix+"_double_positive_count"]=count
+        m[prefix+"_double_positive_percent"]=100*count/n if n else None
+    return AssayOutput(labels,objects,m,{"markers":effective,"nuclear_threshold_raw":nt,"parameters":p.__dict__,"roi":list(roi)},["Shared nuclear masks only; extranuclear and whole-cell marker positivity require whole-cell masks.","Pairwise nuclear co-positivity is not pixel colocalization or molecular interaction.","No automatic registration or background estimation. Verify acquisition and controls."],{"roi":region})

@@ -77,8 +77,9 @@ def open_editor(parent,folder):
         return (load_rgb_local(src["path"]) if rgb else load_plane(src["path"],src.get("channel")))[0]
     images={n:source_image("later" if n=="later_labels" else "image") for n in names}
     signal=source_image("signal") if r["assay"] in ("edu","if") else None
+    markers={k:source_image(k) for k in r["sources"] if k.startswith("marker_")}
     win=tk.Toplevel(parent);win.title("人工复核 | "+r["assay"]);win.geometry("1050x760")
-    layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False)
+    layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False);marker=tk.StringVar(value="DAPI")
     bar=ttk.Frame(win);bar.pack(fill="x")
     ttk.Combobox(bar,textvariable=layer,values=names,state="readonly",width=15).pack(side="left")
     for name,val in [("擦除","erase"),("画笔","paint"),("删除对象","delete"),("拾取标签","pick")]:
@@ -86,11 +87,13 @@ def open_editor(parent,folder):
     ttk.Label(bar,text="半径").pack(side="left");ttk.Spinbox(bar,from_=1,to=200,textvariable=radius,width=5).pack(side="left")
     ttk.Label(bar,text="标签ID").pack(side="left");ttk.Entry(bar,textvariable=chosen,width=6).pack(side="left")
     if signal is not None:ttk.Checkbutton(bar,text="EdU信号",variable=show_signal,command=lambda:render()).pack(side="left")
+    if markers:ttk.Combobox(bar,textvariable=marker,values=["DAPI",*markers],state="readonly",width=16).pack(side="left")
     canvas=tk.Canvas(win,bg="#222");canvas.pack(fill="both",expand=True)
     ttk.Label(win,textvariable=status).pack(fill="x")
     state={"photo":None,"transform":None,"undo":[],"saved":False}
     def render():
         name=layer.get();a=labels[name];im=signal if show_signal.get() and signal is not None else images[name]
+        if marker.get() in markers:im=markers[marker.get()]
         rgb=visualize(im,a)
         rgb[~region]=(rgb[~region].astype(float)*.3).astype(np.uint8)
         h,w=a.shape;cw,ch=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
@@ -131,5 +134,5 @@ def open_editor(parent,folder):
         try:save_correction(folder,labels,reviewer);state["saved"]=True;status.set("复核已保存；使用汇总复核重新计算 Excel。")
         except Exception as ex:messagebox.showerror("保存失败",str(ex),parent=win)
     ttk.Button(bar,text="撤销",command=undo).pack(side="left");ttk.Button(bar,text="确认保存",command=confirm).pack(side="left")
-    canvas.bind("<Button-1>",click);canvas.bind("<Configure>",lambda ev:render());layer.trace_add("write",lambda *args:render())
+    canvas.bind("<Button-1>",click);canvas.bind("<Configure>",lambda ev:render());layer.trace_add("write",lambda *args:render());marker.trace_add("write",lambda *args:render())
     render()

@@ -1,6 +1,6 @@
 # BioImage Quant Pro 科研图像智能定量工作站
 
-**v0.5.0-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
+**v0.5.1-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
 
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
@@ -49,3 +49,5 @@ Open 常规实验 in desktop to create a JSON job template, use 添加样本/配
 Stage 3 review: run automatic batch, open each case with 打开复核, visually inspect source and edit integer labels (click brush/erase/delete/pick; switch paired timepoints or EdU signal). Confirm with reviewer ID. 汇总复核 reads only confirmed cases, recomputes metrics from final labels and original native data, exports separate reviewed Excel/bundles; unconfirmed/invalid cases are missing, incomplete replicates blank. Original files remain unchanged. One confirmation per case, no overwriting; rerun automatic batch to start a new review. No continuous brush/zoom in this editor yet. CLI: bioimage-quant-assay job.json --output reviewed01 --review-root auto01.
 
 Stage 4 early: assay job types if (DAPI + signal), coloc (two aligned channels), nc (signal + explicit matching nuclei/cells label TIFFs). Native 8/16-bit YX or explicitly indexed CYX TIFF channels via image_channel/signal_channel in JSON. No implicit Z/T projection. IF supports review, coloc and nc require separate ROI/mask jobs. Scratch optional mode multiscale/gradient/entropy and factor; default fixed preserved. Cross-dataset comparison pending verification. See docs/stage4.md.
+
+Stage 4.5 if_multi: 1–8 explicit registered nuclear-marker channels, shared nuclear labels, per-marker intensity and positivity, pairwise co-positive nuclear counts, separate channel selectors and label review. Names must be simple ASCII identifiers. Per-marker thresholds fixed from controls; not whole-cell segmentation or colocalization. Paired scratch saves later adaptive threshold separately.
