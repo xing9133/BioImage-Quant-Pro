@@ -7,3 +7,5 @@ CPU-only OpenCV headless and scikit-image. Purple score is min(R,B)-G on normali
 - napari: optional independent Qt process opens verified Watershed result, editable labels, applies audited instance changes and exports new unconfirmed bundle. Actual interactive test pending.
 - Comparison: ten classical variants, masks/overlays, timing, optional manually annotated reference with foreground Dice/IoU and object matching F1. Separate AI CLI exports not yet integrated into desktop batch or review consolidation.
 - CPU benchmark: sequential synthetic 256/512/1024 images, execution time and Python traced allocations, not total RSS. No tiling for classical core yet; default ROI limit 16M pixels does not cap raw image decoding. AI dependency/weights and full Windows interactive testing remain release gates.
+
+Stage 2.9 patch (v0.3.2-dev): Desktop comparison menu passes the complete parameter set and optional reference labels, runs sequentially on a worker, does not change reviewed results. Added opt-in real napari Qt smoke test and independent CI workflow; status must be checked before claiming runtime verification.

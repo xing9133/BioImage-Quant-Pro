@@ -8,6 +8,7 @@ from datetime import datetime
 from PIL import Image, ImageTk
 from .core import Parameters
 from .segmentation import ENGINES
+from .advanced_cli import compare
 from .workspace import Project, Sample, Review, load_preset, save_preset
 from .reporting import export_review, run_batch, restore_review, consolidate_reviewed
 
@@ -43,7 +44,7 @@ class Workbench:
         self.show_overlay=tk.BooleanVar(value=True)
         toolbar=ttk.Frame(root,padding=6); toolbar.pack(fill="x")
         self.buttons=[]
-        for label,action in [("添加图片",self.add),("编辑分组",self.edit),("移除选中",self.remove),("打开项目",self.open_project),("保存项目",self.save_project),("载入参数",self.open_preset),("保存参数",self.save_preset),("批量分析",self.batch)]:
+        for label,action in [("添加图片",self.add),("编辑分组",self.edit),("移除选中",self.remove),("打开项目",self.open_project),("保存项目",self.save_project),("载入参数",self.open_preset),("保存参数",self.save_preset),("批量分析",self.batch),("算法比较",self.compare_algorithms)]:
             b=ttk.Button(toolbar,text=label,command=lambda fn=action:self.safe(fn))
             b.pack(side="left",padx=2); self.buttons.append(b)
         panel=ttk.Panedwindow(root,orient="horizontal"); panel.pack(fill="both",expand=True)
@@ -245,6 +246,26 @@ class Workbench:
         target=Path(output)/datetime.now().strftime("consolidated_%Y%m%d_%H%M%S_%f")
         records,missing=consolidate_reviewed(self.project,params,bundles,target)
         messagebox.showinfo("汇总完成",f"已复核 {len(records)}；缺失 {len(missing)}。{target}")
+    def compare_algorithms(self):
+        if self.selected is None:raise ValueError("请先选择图片")
+        params=self.params()
+        source=self.project.samples[self.selected].path
+        if not messagebox.askyesno("算法比较","将使用同一组参数在完整原图上运行10种组合，独立导出，不改变当前复核结果。是否继续？"):return
+        reference=None
+        if messagebox.askyesno("参考标签","是否已有独立人工标注的整数标签TIFF用于评价？"):
+            reference=filedialog.askopenfilename(filetypes=[("TIFF labels","*.tif *.tiff")])
+            if not reference:return
+        parent=filedialog.askdirectory(title="选择比较输出目录")
+        if not parent:return
+        target=Path(parent)/datetime.now().strftime("compare_%Y%m%d_%H%M%S_%f")
+        self.busy=True
+        for b in self.buttons:b.state(["disabled"])
+        def worker():
+            try:
+                rows=compare(source,target,reference,params=params)
+                self.events.put(("done",f"已完成 {len(rows)} 种方案；查看 comparison.json 和轮廓图。{target}"))
+            except Exception as exc:self.events.put(("error",str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
     def batch(self):
         if not self.project.samples:raise ValueError("项目无图片")
         params=self.params()

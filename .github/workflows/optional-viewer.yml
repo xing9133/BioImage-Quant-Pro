@@ -1,0 +1,26 @@
+name: Optional napari runtime
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/bioimage_quant/napari_editor.py'
+      - 'tests/test_napari_optional.py'
+      - '.github/workflows/optional-viewer.yml'
+permissions:
+  contents: read
+jobs:
+  viewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+      LIBGL_ALWAYS_SOFTWARE: '1'
+      BIOIMAGE_NAPARI_SMOKE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0
+      - run: python -m pip install -e ".[test,viewer]"
+      - run: xvfb-run -a python -m pytest -q tests/test_napari_optional.py

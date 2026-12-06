@@ -1,6 +1,6 @@
 # BioImage Quant Pro 科研图像智能定量工作站
 
-**v0.3.1-dev — Stage 2 classical segmentation prototype. Research only; NOT validated for publication.**
+**v0.3.2-dev — Stage 2 classical segmentation prototype. Research only; NOT validated for publication.**
 
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
@@ -40,3 +40,5 @@ bioimage-quant-advanced compare input.png --output comparison01
 bioimage-quant-advanced evaluate reference_labels.tif predicted_labels.tif
 ```
 Compare optionally accepts --reference manual_labels.tif. Never infer biological accuracy from synthetic metrics. See docs/stage2.md.
+
+Desktop 算法比较 runs ten variants on the full original image with the current complete parameters, optionally with independent reference labels; saves separate comparison files without touching current review. Optional napari runtime workflow exercises a real Qt label layer and export/reopen under software rendering. AI inference is still not validated.

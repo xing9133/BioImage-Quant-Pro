@@ -1,5 +1,6 @@
 """Standalone advanced commands for local AI, evaluation and comparison."""
 import argparse
+from dataclasses import replace
 import io
 import json
 import time
@@ -45,15 +46,16 @@ def export_ai(path,output,engine,model,device="cpu",min_area=15):
     write_json(output/"manifest.json",record)
     return record
 
-def compare(path,output,reference=None,threshold=.15,min_area=20,seed_distance=8):
+def compare(path,output,reference=None,threshold=.15,min_area=20,seed_distance=8,params=None):
     image,source_hash=load_rgb(path)
     ref=read_labels(reference) if reference else None
     if ref is not None and ref.shape!=image.shape[:2]:raise ValueError("Reference shape mismatch")
     output=Path(output);output.mkdir(parents=True,exist_ok=False)
+    base=params if params is not None else Parameters(threshold,min_area,seed_distance=seed_distance)
     rows=[]
     for engine in ENGINES:
         for split in (False,True):
-            p=Parameters(threshold,min_area,engine=engine,watershed=split,seed_distance=seed_distance)
+            p=replace(base,engine=engine,watershed=split)
             start=time.perf_counter()
             r=TranswellColor().analyze(image,p)
             elapsed=time.perf_counter()-start
