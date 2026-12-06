@@ -90,26 +90,31 @@ def open_editor(parent,folder):
     if markers:ttk.Combobox(bar,textvariable=marker,values=["Primary","Merge",*markers],state="readonly",width=16).pack(side="left")
     canvas=tk.Canvas(win,bg="#222");canvas.pack(fill="both",expand=True)
     ttk.Label(win,textvariable=status).pack(fill="x")
-    state={"photo":None,"transform":None,"undo":[],"saved":False,"stroke":None,"last":None}
+    state={"photo":None,"transform":None,"undo":[],"saved":False,"stroke":None,"last":None,"zoom":1.,"pan":[0.,0.],"drag":None}
+    from .viewport import viewport
+    display=tk.StringVar(value="叠加")
     def render():
         name=layer.get();a=labels[name];im=signal if show_signal.get() and signal is not None else images[name]
         if marker.get() in markers:im=markers[marker.get()]
         elif marker.get()=="Merge" and markers:
             from .channel_display import composite
             im=composite([images[name],*markers.values()])
-        rgb=visualize(im,a)
+        rgb=visualize(im,a if display.get()=="叠加" else np.zeros_like(a))
+        if display.get()=="掩膜":rgb=np.repeat(((a>0).astype(np.uint8)*255)[...,None],3,axis=2)
         rgb[~region]=(rgb[~region].astype(float)*.3).astype(np.uint8)
         h,w=a.shape;cw,ch=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())
-        scale=min(cw/w,ch/h,1.0);dw,dh=max(1,round(w*scale)),max(1,round(h*scale))
-        ox,oy=(cw-dw)//2,(ch-dh)//2;state["transform"]=(ox,oy,dw,dh,w,h)
-        state["photo"]=ImageTk.PhotoImage(Image.fromarray(rgb).resize((dw,dh),Image.Resampling.NEAREST))
-        canvas.delete("all");canvas.create_image(ox,oy,image=state["photo"],anchor="nw")
+        view=viewport(w,h,cw,ch,state["zoom"],state["pan"]);state["transform"]=view
+        crop=view.crop(cw,ch);canvas.delete("all")
+        if crop:
+            l,t,r,b=crop;size=(max(1,round((r-l)*view.scale)),max(1,round((b-t)*view.scale)))
+            state["photo"]=ImageTk.PhotoImage(Image.fromarray(rgb).resize(size,Image.Resampling.NEAREST,box=crop))
+            canvas.create_image(view.x+l*view.scale,view.y+t*view.scale,image=state["photo"],anchor="nw")
         status.set(f"{name} | 前景 {int((a>0).sum())} px² | 标签 {len(np.unique(a[a>0]))} | 复核后重新计算所有指标")
     def click(ev,continuing=False):
         if state["saved"] or not state["transform"]:return
-        name=layer.get();a=labels[name];ox,oy,dw,dh,w,h=state["transform"]
-        if not ox<=ev.x<ox+dw or not oy<=ev.y<oy+dh:return
-        x=int((ev.x-ox)*w/dw);y=int((ev.y-oy)*h/dh)
+        name=layer.get();a=labels[name];point=state["transform"].point(ev.x,ev.y)
+        if point is None:return
+        x,y=point
         if not region[y,x]:return
         try:
             mode=tool.get()
@@ -144,6 +149,23 @@ def open_editor(parent,folder):
         except Exception as ex:messagebox.showerror("保存失败",str(ex),parent=win)
     ttk.Button(bar,text="撤销",command=undo).pack(side="left");ttk.Button(bar,text="确认保存",command=confirm).pack(side="left")
     def end_stroke(ev=None):state.update(stroke=None,last=None)
+    def zoom(factor):
+        end_stroke();state["zoom"]=max(1.,min(16.,state["zoom"]*factor));render()
+    def fit():
+        end_stroke();state.update(zoom=1.,pan=[0.,0.]);render()
+    def pan_start(ev):end_stroke();state["drag"]=(ev.x,ev.y)
+    def pan_move(ev):
+        if state["drag"]:
+            x,y=state["drag"];state["pan"][0]+=ev.x-x;state["pan"][1]+=ev.y-y;state["drag"]=(ev.x,ev.y);render()
+    controls=ttk.Frame(win,padding=6);controls.pack(fill="x",before=canvas)
+    ttk.Button(controls,text="放大",command=lambda:zoom(1.25)).pack(side="left")
+    ttk.Button(controls,text="缩小",command=lambda:zoom(.8)).pack(side="left")
+    ttk.Button(controls,text="适应窗口",command=fit).pack(side="left")
+    cb=ttk.Combobox(controls,textvariable=display,values=["叠加","原图","掩膜"],state="readonly",width=9);cb.pack(side="left",padx=8);cb.bind("<<ComboboxSelected>>",lambda ev:render())
+    def new_label():chosen.set(1 if r["assay"].startswith("scratch") else int(labels[layer.get()].max())+1);tool.set("paint")
+    ttk.Button(controls,text="新增标签",command=new_label).pack(side="left")
+    ttk.Label(controls,text="滚轮缩放 · 右键拖动 · 左键绘制").pack(side="left",padx=8)
+    canvas.bind("<MouseWheel>",lambda ev:zoom(1.25 if ev.delta>0 else .8));canvas.bind("<Button-4>",lambda ev:zoom(1.25));canvas.bind("<Button-5>",lambda ev:zoom(.8));canvas.bind("<ButtonPress-3>",pan_start);canvas.bind("<B3-Motion>",pan_move)
     canvas.bind("<Button-1>",lambda ev:(end_stroke(),click(ev)));canvas.bind("<B1-Motion>",lambda ev:click(ev,True));canvas.bind("<ButtonRelease-1>",end_stroke);canvas.bind("<Configure>",lambda ev:render());layer.trace_add("write",lambda *args:render());marker.trace_add("write",lambda *args:render())
     render()
 

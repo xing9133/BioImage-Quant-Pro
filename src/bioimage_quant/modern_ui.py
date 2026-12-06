@@ -9,6 +9,8 @@ from .assay_dialog import DEFAULTS
 from .assay_runner import run_job,load_plane,load_rgb_local,visualize
 from .assay_review import open_editor
 from .demo_tasks import create_demo
+from .sample_manager import open_manager
+from .ui_icons import icon
 from . import __version__
 import numpy as np
 
@@ -99,12 +101,17 @@ class Workbench:
         navcanvas.bind("<Enter>",lambda e:navcanvas.bind_all("<MouseWheel>",lambda q:navcanvas.yview_scroll(-int(q.delta/120),"units")))
         navcanvas.bind("<Leave>",lambda e:navcanvas.unbind_all("<MouseWheel>"))
         navcanvas.bind("<Button-4>",lambda e:navcanvas.yview_scroll(-3,"units"));navcanvas.bind("<Button-5>",lambda e:navcanvas.yview_scroll(3,"units"))
-        self.nav_buttons={}
+        self.nav_buttons={};self.icons={};self.nav_sections={}
+        def toggle(section,heading,title):
+            if section.winfo_manager():section.pack_forget();heading.configure(text="▸  "+title)
+            else:section.pack(fill="x",after=heading);heading.configure(text="▾  "+title)
         tk.Button(menu,text="  首页 / 快速开始",anchor="w",relief="flat",bd=0,highlightthickness=0,padx=12,pady=10,bg="#20566a",fg="white",activebackground="#25435c",command=lambda:self.safe(self.home)).pack(fill="x",padx=8,pady=(0,6))
         for cat,items in CATEGORIES:
-            tk.Label(menu,text=cat,bg=NAV,fg="#8ca6bc",anchor="w",font=("Microsoft YaHei UI",9,"bold")).pack(fill="x",padx=16,pady=(12,4))
+            section=tk.Frame(menu,bg=NAV)
+            heading=tk.Button(menu,text="▾  "+cat,bg=NAV,fg="#a4bbce",activebackground=NAV,activeforeground="white",anchor="w",relief="flat",bd=0,highlightthickness=0,padx=14,pady=8,font=("Microsoft YaHei UI",9,"bold"))
+            heading.configure(command=lambda s=section,h=heading,t=cat:toggle(s,h,t));heading.pack(fill="x");section.pack(fill="x");self.nav_sections[cat]=section
             for key,name in items:
-                b=tk.Button(menu,text=name,anchor="w",relief="flat",bd=0,highlightthickness=0,padx=16,pady=5,bg=NAV,fg="#e2edf6",activebackground="#25435c",activeforeground="white",command=lambda k=key:self.switch(k))
+                b=tk.Button(section,text=name,anchor="w",relief="flat",bd=0,highlightthickness=0,padx=16,pady=5,bg=NAV,fg="#e2edf6",activebackground="#25435c",activeforeground="white",command=lambda k=key:self.switch(k))
                 b.pack(fill="x",padx=6);self.nav_buttons[key]=b
         tk.Label(menu,text="蛋白与手工标注",bg=NAV,fg="#8ca6bc",anchor="w").pack(fill="x",padx=16,pady=(12,4))
         for key,name in (("western","Western blot"),("spines","树突棘标注")):
@@ -116,7 +123,7 @@ class Workbench:
         ttk.Button(header,text="使用指南",command=lambda:self.safe(self.home)).pack(side="right")
         ttk.Label(header,text="本地 CPU  ·  研究预览",foreground=MUTED).pack(side="right",padx=10)
         toolbar=ttk.Frame(main);toolbar.grid(row=1,column=0,sticky="ew",pady=(12,12))
-        for label,fn in [("打开任务",self.load),("保存任务",self.save),("添加图片",self.add),("载入结果",self.load_result)]:
+        for label,fn in [("打开任务",self.load),("保存任务",self.save),("样本管理",self.add),("载入结果",self.load_result)]:
             self.button(toolbar,label,fn).pack(side="left",padx=(0,5))
         self.button(toolbar,"运行批量分析",self.run,True).pack(side="right")
         split=ttk.Panedwindow(main,orient="horizontal");split.grid(row=2,column=0,sticky="nsew")
@@ -163,7 +170,13 @@ class Workbench:
         self.make_form();self.highlight();self.refresh();root.after(100,self.poll);root.protocol("WM_DELETE_WINDOW",self.close)
         root.bind("<Control-o>",lambda e:self.safe(self.load));root.bind("<Control-s>",lambda e:self.safe(self.save));root.bind("<F5>",lambda e:self.safe(self.preview))
     def button(self,parent,text,fn,accent=False):
-        b=ttk.Button(parent,text=text,style="Accent.TButton" if accent else "TButton",command=lambda:self.safe(fn));self.work_buttons.append(b);return b
+        b=ttk.Button(parent,text=text,style="Accent.TButton" if accent else "TButton",command=lambda:self.safe(fn));self.work_buttons.append(b)
+        name={"打开任务":"open","保存任务":"save","样本管理":"add","运行批量分析":"run","预览分割":"preview","人工复核":"review","载入结果":"open"}.get(text)
+        if name:
+            key=(name,accent)
+            if key not in self.icons:self.icons[key]=icon(name,"#ffffff" if accent else "#29445a")
+            b.configure(image=self.icons[key],compound="left")
+        return b
     def safe(self,fn):
         if self.busy:return
         try:fn()
@@ -244,40 +257,9 @@ class Workbench:
                     if channel is None:raise ValueError("未选择通道")
                     c[key+"_channel"]=channel
     def add(self):
-        g=simpledialog.askstring("实验分组","分组名称（建议盲法编号）",parent=self.root)
-        if not g:return
-        r=simpledialog.askstring("生物学重复","本次选择图片属于同一个独立重复ID",parent=self.root)
-        if not r:return
-        if any(c["replicate"]==r and c["group"]!=g for c in self.cases):raise ValueError("重复ID不能跨组")
-        paths=filedialog.askopenfilenames(parent=self.root,title="选择同一生物学重复的视野")
-        if not paths:return
-        d=self.config()["settings"];added=[];used={c["field"] for c in self.cases if c["replicate"]==r}
-        for p in paths:
-            i=1
-            while str(i) in used:i+=1
-            c={"group":g,"replicate":r,"field":str(i)}
-            self.source(c,"image",p)
-            required={"edu":["signal"],"if":["signal"],"coloc":["signal"],"scratch_pair":["later"],"nc":["nuclei","cells"],"nc_auto":["nuclei","cell_marker"],"ihc_hscore":["cells"],"amyloid_spatial":["marker_IBA1","marker_CD68"]}.get(self.assay,[])
-            if self.assay=="if_multi":required=["marker_"+k for k in d["marker_settings"]]
-            for k in required:
-                q=self.choose_file("选择对应通道 / 掩膜："+k)
-                if not q:return
-                self.source(c,k,q)
-            optional={"microglia":"soma","bodipy":"cells","filipin":"cells","amyloid_spatial":"cells"}.get(self.assay)
-            if optional and messagebox.askyesno("可选掩膜","是否提供 "+optional+" 标签？",parent=self.root):
-                q=self.choose_file("选择 "+optional)
-                if not q:return
-                self.source(c,optional,q)
-            if self.assay=="scratch_pair":
-                h=simpledialog.askfloat("时间点","距初始时间点小时数",parent=self.root,minvalue=.00001)
-                if h is None:return
-                c["elapsed_hours"]=h
-            if messagebox.askyesno("排除区域","是否选择排除掩膜（可选）？",parent=self.root):
-                q=self.choose_file("选择排除掩膜")
-                if not q:return
-                self.source(c,"exclude",q)
-            added.append(c);used.add(str(i))
-        self.cases.extend(added);self.result_dir=None;self.output_map={};self.preview_dir=None;self.refresh()
+        def apply(rows):
+            self.cases=rows;self.result_dir=None;self.output_map={};self.preview_dir=None;self.refresh()
+        open_manager(self.root,self.assay,self.config()["settings"],self.cases,self.source,apply)
     def selected(self):
         v=self.tree.selection();return int(v[0]) if v else None
     def remove(self):

@@ -69,3 +69,5 @@ Windows preview workflow builds a portable onedir EXE and executes its own GUI +
 V0.8.3: quick-start window, persistent explicitly synthetic practice jobs, Chinese parameter guidance, side-by-side display comparison, continuous brush interpolation and stale preview guard. Preview comparison is display-only; native single view remains available. Public release still pending. Windows V0.8.2 frozen smoke passed (run 47663687020).
 
 V0.8.4: actual demo-preview GUI regression, quick-start and processed comparison screenshots, Windows DPI-awareness request, automated distribution notice inventory and explicit public release gates. See docs/public-release-checklist.md.
+
+V0.8.7: original toolbar icons, collapsible navigation, editable sample/channel table with explicit confirmation, bounded review zoom and native-coordinate brush, new label and mask-only display. No automatic channel guessing. Rectangular/polygon ROI drawing still pending; existing exclusion masks remain supported.

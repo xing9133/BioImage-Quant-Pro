@@ -5,6 +5,8 @@ on:
     paths:
       - 'src/bioimage_quant/modern_ui.py'
       - 'src/bioimage_quant/annotation_ui.py'
+      - 'src/bioimage_quant/assay_review.py'
+      - 'src/bioimage_quant/sample_manager.py'
       - 'tests/test_modern_ui.py'
       - '.github/workflows/modern-ui.yml'
 permissions:
