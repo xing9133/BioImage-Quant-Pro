@@ -127,3 +127,27 @@ def multichannel_if(dapi,channels,marker_settings,nuclear_threshold,min_area=20,
         m[prefix+"_double_positive_count"]=count
         m[prefix+"_double_positive_percent"]=100*count/n if n else None
     return AssayOutput(labels,objects,m,{"markers":effective,"nuclear_threshold_raw":nt,"parameters":p.__dict__,"roi":list(roi)},["Shared nuclear masks only; extranuclear and whole-cell marker positivity require whole-cell masks.","Pairwise nuclear co-positivity is not pixel colocalization or molecular interaction.","No automatic registration or background estimation. Verify acquisition and controls."],{"roi":region})
+
+
+def whole_cell_candidates(dapi,cell_marker,nuclear_threshold,cell_threshold,min_area=20,seed_distance=8,roi=None,exclude=None):
+    """Marker-constrained seeded watershed; no fixed nuclear dilation."""
+    from scipy import ndimage as ndi
+    from skimage.segmentation import watershed
+    dapi,cell_marker=_plane(dapi),_plane(cell_marker)
+    if dapi.shape!=cell_marker.shape:raise ValueError("Aligned nuclear and cell-marker images required")
+    region,roi=_region(dapi.shape,roi,exclude)
+    nt=_threshold(nuclear_threshold,dapi);ct=_threshold(cell_threshold,cell_marker)
+    nuclei=separate((dapi>=nt)&region,Parameters(min_area=min_area,seed_distance=seed_distance,watershed=True))
+    fg=((cell_marker>=ct)|(nuclei>0))&region
+    distance=ndi.distance_transform_edt(np.pad(fg,1))[1:-1,1:-1]
+    cells=watershed(-distance,nuclei,mask=fg,connectivity=1).astype(np.int32)
+    # Preserve matching IDs. Unseeded foreground remains unassigned.
+    return nuclei,cells,{"nuclear_threshold_raw":nt,"cell_threshold_raw":ct,"min_area":min_area,"seed_distance":seed_distance,"roi":list(roi),"unassigned_marker_pixels":int(((cell_marker>=ct)&region&(cells==0)).sum())}
+
+def nc_auto(signal,dapi,cell_marker,nuclear_threshold,cell_threshold,background=0.,min_area=20,seed_distance=8,roi=None,exclude=None):
+    nuclei,cells,info=whole_cell_candidates(dapi,cell_marker,nuclear_threshold,cell_threshold,min_area,seed_distance,roi,exclude)
+    r=nuclear_cytoplasmic(signal,nuclei,cells,background,roi,exclude)
+    r.effective.update(info)
+    r.effective["compartment_source"]="marker-constrained seeded watershed candidates"
+    r.warnings=["Candidate cell boundaries require a suitable contiguous cell-body marker and visual validation. Thin processes, disconnected and multinucleated cells may fail; do not use for membrane-only rings without validation."]+r.warnings[1:]
+    return r

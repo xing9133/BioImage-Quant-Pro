@@ -11,7 +11,9 @@ from openpyxl import Workbook
 from . import __version__
 from .core import Parameters
 from .cell_assays import stained,scratch,closure,edu
-from .fluorescence import immunofluorescence,colocalization,nuclear_cytoplasmic,multichannel_if
+from .fluorescence import immunofluorescence,colocalization,nuclear_cytoplasmic,multichannel_if,nc_auto
+from .histology import ihc,ihc_hscore,oil_red_o
+from .lipid import lipid_fluorescence
 from .workspace import digest,write_json,now
 from .reporting import _table
 from .segmentation import boundaries
@@ -57,7 +59,7 @@ def visualize(image,labels,positive=None):
     return rgb
 
 def methods(assay,effective):
-    descriptions={"if_multi":"Shared nuclear masks with native-intensity per-marker fluorescence and pairwise nuclear co-positivity.","if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
+    descriptions={"ihc":"Two-stain nonnegative H/DAB optical-density unmixing and tissue-normalized DAB positive area, integrated and average OD.","ihc_hscore":"Mean DAB OD in supplied cell masks classified into four intensity grades; H-score weighted 0–300.","oil_red_o":"Red HSV and red-excess thresholds in the analysis ROI.","bodipy":"Native fluorescence threshold and candidate droplet measurement, optional cell-label assignment.","filipin":"Native fluorescence intensity and positive area, optional cell-mask measurements.","nc_auto":"Marker-constrained nuclear-seeded watershed candidate cell masks and nuclear/cytoplasmic intensity ratio.","if_multi":"Shared nuclear masks with native-intensity per-marker fluorescence and pairwise nuclear co-positivity.","if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented at fixed native intensity threshold, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
 def analyze_case(assay,case,settings,out,correction=None):
@@ -108,6 +110,21 @@ def analyze_case(assay,case,settings,out,correction=None):
         if correction is not None:raise ValueError("Colocalization review requires ROI/threshold recalibration, not label painting")
         image=read("image");signal=read("signal")
         result=colocalization(image,signal,**config)
+    elif assay in ("ihc","oil_red_o"):
+        image=read("image",True)
+        fn=ihc if assay=="ihc" else oil_red_o
+        result=fn(image,corrected_labels=overrides.get("labels"),**config)
+    elif assay=="ihc_hscore":
+        if correction is not None:raise ValueError("Edit supplied cell masks in separate job")
+        image=read("image",True);cells=read("cells")
+        result=ihc_hscore(image,cells,**config)
+    elif assay in ("bodipy","filipin"):
+        image=read("image");cells=read("cells") if case.get("cells") else None
+        result=lipid_fluorescence(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels"),**config)
+    elif assay=="nc_auto":
+        if correction is not None:raise ValueError("Review paired compartment masks separately")
+        image=read("image");dapi=read("nuclei");marker=read("cell_marker")
+        result=nc_auto(image,dapi,marker,**config)
     elif assay=="nc":
         if correction is not None:raise ValueError("Compartment review requires paired mask editing")
         image=read("image");nuclei=read("nuclei");cells=read("cells")
@@ -127,6 +144,7 @@ def analyze_case(assay,case,settings,out,correction=None):
         if isinstance(v,np.ndarray):
             if k.endswith("overlay"):Image.fromarray(v).save(out/(k+".png"))
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
+        elif k=="per_cell":table_csv(out/"per_cell.csv",v)
         else:write_json(out/(k+".json"),v)
     report={"schema":1,"assay":assay,"algorithm":assay+"-cpu-v1","software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":result.effective,"metrics":result.metrics,"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
     method=methods(assay,result.effective)
@@ -141,7 +159,7 @@ def analyze_case(assay,case,settings,out,correction=None):
 def run_job(config,output,progress=None,review_root=None):
     if config.get("schema")!=1:raise ValueError("Unsupported job schema")
     assay=config["assay"];settings=config["settings"];cases=config["cases"]
-    if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc","if_multi") or not cases:raise ValueError("Unknown assay or empty job")
+    if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc","if_multi","ihc","ihc_hscore","oil_red_o","bodipy","filipin","nc_auto") or not cases:raise ValueError("Unknown assay or empty job")
     keys=set();reps={};paths=set()
     for c in cases:
         for k in ("group","replicate","field","image"):

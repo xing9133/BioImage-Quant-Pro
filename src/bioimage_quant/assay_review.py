@@ -23,7 +23,7 @@ def label_hash(a):
 
 def save_correction(folder,labels,reviewer):
     folder=Path(folder);r=baseline(folder)
-    if r["assay"] in ("coloc","nc"):raise ValueError("Review ROI or compartment masks in a separate job; painting derived labels is not supported")
+    if r["assay"] in ("coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job; painting derived labels is not supported")
     if not isinstance(reviewer,str) or not reviewer.strip():raise ValueError("Reviewer ID required")
     region=tifffile.imread(folder/"roi.tif")>0
     names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
@@ -66,12 +66,12 @@ def open_editor(parent,folder):
     from tkinter import ttk,messagebox,simpledialog
     from .assay_runner import load_plane,load_rgb_local,visualize
     folder=Path(folder);r=baseline(folder)
-    if r["assay"] in ("coloc","nc"):raise ValueError("Review ROI or compartment masks in a separate job")
+    if r["assay"] in ("coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job")
     region=tifffile.imread(folder/"roi.tif")>0
     names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
     labels={n:tifffile.imread(folder/(n+".tif")).astype(np.int32) for n in names}
     orig={n:a.copy() for n,a in labels.items()}
-    rgb=r["assay"] in ("transwell","colony")
+    rgb=r["assay"] in ("transwell","colony","ihc","oil_red_o")
     def source_image(key):
         src=r["sources"][key]
         return (load_rgb_local(src["path"]) if rgb else load_plane(src["path"],src.get("channel")))[0]
@@ -87,13 +87,16 @@ def open_editor(parent,folder):
     ttk.Label(bar,text="半径").pack(side="left");ttk.Spinbox(bar,from_=1,to=200,textvariable=radius,width=5).pack(side="left")
     ttk.Label(bar,text="标签ID").pack(side="left");ttk.Entry(bar,textvariable=chosen,width=6).pack(side="left")
     if signal is not None:ttk.Checkbutton(bar,text="EdU信号",variable=show_signal,command=lambda:render()).pack(side="left")
-    if markers:ttk.Combobox(bar,textvariable=marker,values=["DAPI",*markers],state="readonly",width=16).pack(side="left")
+    if markers:ttk.Combobox(bar,textvariable=marker,values=["DAPI","Merge",*markers],state="readonly",width=16).pack(side="left")
     canvas=tk.Canvas(win,bg="#222");canvas.pack(fill="both",expand=True)
     ttk.Label(win,textvariable=status).pack(fill="x")
     state={"photo":None,"transform":None,"undo":[],"saved":False}
     def render():
         name=layer.get();a=labels[name];im=signal if show_signal.get() and signal is not None else images[name]
         if marker.get() in markers:im=markers[marker.get()]
+        elif marker.get()=="Merge" and markers:
+            from .channel_display import composite
+            im=composite([images[name],*markers.values()])
         rgb=visualize(im,a)
         rgb[~region]=(rgb[~region].astype(float)*.3).astype(np.uint8)
         h,w=a.shape;cw,ch=max(1,canvas.winfo_width()),max(1,canvas.winfo_height())

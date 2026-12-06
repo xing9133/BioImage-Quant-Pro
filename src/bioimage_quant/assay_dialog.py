@@ -8,6 +8,12 @@ from .assay_runner import run_job
 from .assay_review import open_editor
 
 DEFAULTS={
+"ihc":{"dab_threshold":.2,"tissue_od_threshold":.12},
+"ihc_hscore":{"thresholds":[.1,.3,.6]},
+"oil_red_o":{"hue_high":12,"hue_low":165,"saturation_min":.25,"red_excess_min":.08,"min_area":10},
+"bodipy":{"threshold":100,"background":0,"min_area":5,"watershed":False},
+"filipin":{"threshold":100,"background":0,"min_area":1},
+"nc_auto":{"nuclear_threshold":100,"cell_threshold":100,"background":0,"min_area":20},
 "transwell":{"parameters":{"threshold":.15,"min_area":20,"watershed":True,"seed_distance":8},"max_area":None,"min_circularity":None,"max_circularity":None},
 "colony":{"parameters":{"threshold":.15,"min_area":100,"watershed":False},"plated_cells":None},
 "scratch":{"threshold":.03,"window":15,"closing":3,"orientation":"vertical","pixel_size_um":None},
@@ -19,7 +25,7 @@ DEFAULTS={
 "edu":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"min_area":20,"seed_distance":8,"watershed":True,"pixel_size_um":None}}
 
 def open_dialog(parent):
-    win=tk.Toplevel(parent);win.title("Stage 3–4 常规实验与免疫荧光 | CPU")
+    win=tk.Toplevel(parent);win.title("Stage 3–5 常规实验、荧光及组织染色 | CPU")
     win.geometry("900x650")
     assay=tk.StringVar(value="transwell");status=tk.StringVar(value="选择实验，填写设置和样本配对。所有结果未复核。")
     bar=ttk.Frame(win);bar.pack(fill="x")
@@ -30,6 +36,8 @@ def open_dialog(parent):
         case={"group":"G1","replicate":"R1","field":"1","image":"REPLACE_WITH_LOCAL_PATH"}
         if assay.get() in ("edu","if","coloc"):case["signal"]="REPLACE_WITH_SIGNAL_CHANNEL"
         if assay.get()=="if_multi":case.update(marker_MarkerA="REPLACE_WITH_MARKER_A",marker_MarkerB="REPLACE_WITH_MARKER_B")
+        if assay.get()=="ihc_hscore":case["cells"]="REPLACE_WITH_CELL_LABELS"
+        if assay.get()=="nc_auto":case.update(nuclei="REPLACE_WITH_DAPI",cell_marker="REPLACE_WITH_CELL_MARKER")
         if assay.get()=="nc":case.update(nuclei="REPLACE_WITH_NUCLEAR_LABELS",cells="REPLACE_WITH_CELL_LABELS")
         if assay.get()=="scratch_pair":case.update(later="REPLACE_WITH_LATER_IMAGE",elapsed_hours=24)
         text.delete("1.0","end");text.insert("1.0",json.dumps({"schema":1,"assay":assay.get(),"settings":DEFAULTS[assay.get()],"cases":[case]},indent=2,ensure_ascii=False))
@@ -59,6 +67,16 @@ def open_dialog(parent):
                         q=filedialog.askopenfilename(parent=win,title="选择 "+name+": "+Path(path).name)
                         if not q:return
                         c["marker_"+name]=str(Path(q).resolve())
+                if data["assay"] in ("ihc_hscore","bodipy","filipin"):
+                    if data["assay"]=="ihc_hscore" or messagebox.askyesno("细胞掩膜","是否提供同尺寸独立细胞标签？",parent=win):
+                        q=filedialog.askopenfilename(parent=win,title="选择细胞标签 TIFF")
+                        if not q:return
+                        c["cells"]=str(Path(q).resolve())
+                if data["assay"]=="nc_auto":
+                    for key in ("nuclei","cell_marker"):
+                        q=filedialog.askopenfilename(parent=win,title="选择 "+key)
+                        if not q:return
+                        c[key]=str(Path(q).resolve())
                 if data["assay"]=="nc":
                     for key in ("nuclei","cells"):
                         q=filedialog.askopenfilename(parent=win,title="选择 "+key+" 标签TIFF: "+Path(path).name)
