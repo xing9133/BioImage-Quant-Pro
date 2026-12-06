@@ -1,0 +1,8 @@
+# Architecture
+Core contract: image + frozen parameters + assay adapter -> integer labels, per-object table, metrics, warnings and provenance. Separate measurement from segmentation. Keep raw pixels immutable. Never silently project Z/T or normalize intensity for measurements. Separate environments for AI, CellProfiler and QuPath. Explicit errors instead of silent fallback.
+
+CPU-first acceptance: core must run on Windows x64 without CUDA, torch or model weights. AI adapters opt-in, explicitly select CPU/GPU, record backend/model/version and actual device; no silent fallback to a different algorithm. Bound CPU workers and memory, use sequential default, preview on representative ROI, retain native resolution for measurements. Large images require overlap-aware tiling and validated stitching; never silently downsample quantitative inputs. Optional viewer must support ordinary integrated graphics or provide an alternative 2D editor. Test Windows CPU-only separately.
+
+Stages: 0 audit; 1 core/import/export, batch sample manifest, ROI and correction; 2 napari, classic segmentation, Cellpose, StarDist; 3 Transwell, scratch, colony, EdU; 4 IF positive counts/intensity/N:C/Pearson/Manders; 5 IHC DAB OD, Oil Red O, BODIPY, Filipin; 6 microglia morphology and Sholl; 7 Aβ and IBA1/CD68 spatial analysis; 8 Golgi tracing and spines (assisted first); 9 WB; 10 validation and Methods/Excel/Prism/R; 11 Windows packaging CPU/GPU tests.
+
+Use explicit image axes, native intensity and pixel units. Biological replicates are independent n; fields are nested. 2D overlap is not 3D internalization. Never tune parameters against desired group effects. No unpublished data in public repository.
