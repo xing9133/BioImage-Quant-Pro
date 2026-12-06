@@ -1,0 +1,55 @@
+name: Windows portable preview
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/windows-preview.yml'
+      - 'scripts/frozen_entry.py'
+      - 'scripts/build_icon.py'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e . pyinstaller
+      - run: python scripts/build_icon.py
+      - name: Build portable EXE
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name BioImageQuantPro --icon app.ico --collect-submodules skimage --copy-metadata numpy --copy-metadata scipy --copy-metadata Pillow --copy-metadata tifffile --copy-metadata scikit-image --copy-metadata opencv-python-headless --copy-metadata openpyxl scripts/frozen_entry.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Frozen GUI and CPU smoke
+        shell: pwsh
+        run: |
+          $report=Join-Path $PWD "frozen-self-test.json"
+          $proc=Start-Process -FilePath "$PWD\dist\BioImageQuantPro\BioImageQuantPro.exe" -ArgumentList @("--self-test", "`"$report`"") -PassThru
+          if (-not $proc.WaitForExit(120000)) { Stop-Process -Id $proc.Id -Force; throw "Frozen smoke timed out" }
+          if (!(Test-Path $report)) { throw "No self-test report" }
+          Get-Content $report
+          if ((Get-Content $report | ConvertFrom-Json).status -ne "pass" -or $proc.ExitCode -ne 0) { throw "Frozen smoke failed" }
+      - name: Record dependency inventory
+        shell: pwsh
+        run: |
+          python -m pip list --format=json | Out-File -Encoding utf8 dist/BioImageQuantPro/dependency-inventory.json
+          Copy-Item docs/desktop-release.md dist/BioImageQuantPro/RESEARCH-PREVIEW.md
+          Compress-Archive -Path dist/BioImageQuantPro -DestinationPath BioImageQuantPro-Windows-Preview.zip
+          Get-FileHash BioImageQuantPro-Windows-Preview.zip -Algorithm SHA256 | Format-List | Out-File package-sha256.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-self-test
+          path: frozen-self-test.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-preview
+          path: |
+            BioImageQuantPro-Windows-Preview.zip
+            package-sha256.txt

@@ -54,3 +54,13 @@ def lane_profile(image,roi,polarity="dark"):
     if polarity=="dark":a=np.iinfo(image.dtype).max-a
     elif polarity!="bright":raise ValueError("Invalid polarity")
     return [{"y_px":i+roi[1],"mean_signal":float(v)} for i,v in enumerate(a.mean(axis=1))]
+
+
+def band_candidates(image,lane_roi,polarity="dark",prominence=10.,min_distance_px=5):
+    """Suggest y locations within an explicitly selected lane; no automatic acceptance."""
+    from scipy.signal import find_peaks
+    if not math.isfinite(prominence) or prominence<=0 or type(min_distance_px) is not int or min_distance_px<1:raise ValueError("Invalid candidate settings")
+    profile=lane_profile(image,lane_roi,polarity)
+    values=np.asarray([r["mean_signal"] for r in profile])
+    indices,props=find_peaks(values,prominence=prominence,distance=min_distance_px)
+    return [{"y_px":profile[int(i)]["y_px"],"prominence":float(v),"mean_signal":float(values[i])} for i,v in zip(indices,props["prominences"])]

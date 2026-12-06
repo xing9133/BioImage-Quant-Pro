@@ -1,6 +1,6 @@
 # BioImage Quant Pro 科研图像智能定量工作站
 
-**v0.8.1-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
+**v0.8.2-dev — Stage 3 assay and correction prototype. Research only; NOT validated for publication.**
 
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
@@ -63,3 +63,5 @@ V0.7.1: vectorized Sholl crossings, soma/skeleton and marker merge overlays, sep
 Stage 8–9: golgi dark foreground candidates with 2D skeleton/optional explicit soma Sholl; standalone manual spine trace/Western blot rectangle jobs via bioimage-quant-annotations job.json --output run01. Native intensity, explicit background, saturation flags, within-lane ratios, original hashes and overlays. No automatic spine classification, axon/dendrite distinction or band identification; visual annotation UI under development.
 
 Modern workbench: bioimage-quant-gui. Categorized sidebar, editable parameter forms, sample table, original/overlay views, worker-based preview/batch and existing reviewed workflow; visual WB rectangle and spine point annotation. Advanced marker names and unsupported fields still available through imported job JSON; legacy desktop retained. Free research preview intent; public distribution requires license/dependency audit. See docs/desktop-release.md.
+
+Windows preview workflow builds a portable onedir EXE and executes its own GUI + CPU analysis smoke test. No public release or claim of success until CI verified. Viewport zoom/pan and native image preview. Lane peak suggestions available in western.band_candidates (not yet wired into GUI). 

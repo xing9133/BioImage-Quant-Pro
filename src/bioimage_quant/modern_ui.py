@@ -80,7 +80,7 @@ class Workbench:
         root.title("BioImage Quant Pro | 科研图像定量工作站")
         root.geometry("1320x850");root.minsize(1000,700)
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
-        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[]
+        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.preview_index=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
         self.progress=tk.DoubleVar(value=0)
@@ -89,11 +89,14 @@ class Workbench:
         tk.Label(nav,text="BIOIMAGE",bg=NAV,fg="#70d2d4",font=("Arial",12,"bold"),anchor="w").pack(fill="x",padx=18,pady=(22,1))
         tk.Label(nav,text="Quant Pro",bg=NAV,fg="white",font=("Arial",21,"bold"),anchor="w").pack(fill="x",padx=18)
         tk.Label(nav,text="科研图像定量工作站",bg=NAV,fg="#c4d4e4",anchor="w").pack(fill="x",padx=18,pady=(3,16))
-        navcanvas=tk.Canvas(nav,bg=NAV,highlightthickness=0,width=218);navcanvas.pack(fill="both",expand=True)
-        menu=tk.Frame(navcanvas,bg=NAV);nid=navcanvas.create_window((0,0),window=menu,anchor="nw",width=218)
+        navscroll=ttk.Scrollbar(nav,orient="vertical");navscroll.pack(side="right",fill="y")
+        navcanvas=tk.Canvas(nav,bg=NAV,highlightthickness=0,width=210,yscrollcommand=navscroll.set);navcanvas.pack(fill="both",expand=True)
+        navscroll.configure(command=navcanvas.yview)
+        menu=tk.Frame(navcanvas,bg=NAV);nid=navcanvas.create_window((0,0),window=menu,anchor="nw",width=208)
         menu.bind("<Configure>",lambda e:navcanvas.configure(scrollregion=navcanvas.bbox("all")))
         navcanvas.bind("<Enter>",lambda e:navcanvas.bind_all("<MouseWheel>",lambda q:navcanvas.yview_scroll(-int(q.delta/120),"units")))
         navcanvas.bind("<Leave>",lambda e:navcanvas.unbind_all("<MouseWheel>"))
+        navcanvas.bind("<Button-4>",lambda e:navcanvas.yview_scroll(-3,"units"));navcanvas.bind("<Button-5>",lambda e:navcanvas.yview_scroll(3,"units"))
         self.nav_buttons={}
         for cat,items in CATEGORIES:
             tk.Label(menu,text=cat,bg=NAV,fg="#8ca6bc",anchor="w",font=("Microsoft YaHei UI",9,"bold")).pack(fill="x",padx=16,pady=(12,4))
@@ -120,7 +123,12 @@ class Workbench:
         ttk.Label(tools,text="图像工作区",style="Section.TLabel").pack(side="left")
         self.view=tk.StringVar(value="原图")
         box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.show_view())
+        ttk.Button(tools,text="适应窗口",command=self.fit).pack(side="right",padx=3)
+        ttk.Button(tools,text="＋",width=3,command=lambda:self.change_zoom(1.25)).pack(side="right")
+        ttk.Button(tools,text="−",width=3,command=lambda:self.change_zoom(.8)).pack(side="right")
         self.canvas=tk.Canvas(center,bg="#182431",highlightthickness=0);self.canvas.grid(row=1,column=0,sticky="nsew",pady=(8,5));self.canvas.bind("<Configure>",lambda e:self.render())
+        self.canvas.bind("<MouseWheel>",lambda e:self.change_zoom(1.25 if e.delta>0 else .8));self.canvas.bind("<Button-4>",lambda e:self.change_zoom(1.25));self.canvas.bind("<Button-5>",lambda e:self.change_zoom(.8))
+        self.canvas.bind("<ButtonPress-1>",self.pan_start);self.canvas.bind("<B1-Motion>",self.pan_move)
         self.caption=ttk.Label(center,text="添加样本后选择一张图片",style="Muted.TLabel");self.caption.grid(row=2,column=0,sticky="ew")
         actions=ttk.Frame(center,style="Card.TFrame");actions.grid(row=3,column=0,sticky="ew",pady=8)
         ttk.Label(actions,text="样本列表",style="Section.TLabel").pack(side="left")
@@ -245,7 +253,8 @@ class Workbench:
         if self.cases:self.tree.selection_set("0")
         else:self.preview_image=None;self.render()
     def selected_changed(self):
-        self.preview_dir=None;self.view.set("原图");self.safe(self.show_view)
+        self.preview_dir=None;self.preview_index=None;self.view.set("原图");self.zoom=1.;self.pan=[0.,0.]
+        if not self.busy:self.safe(self.show_view)
     def load(self):
         p=filedialog.askopenfilename(parent=self.root,filetypes=[("任务 JSON","*.json")])
         if not p:return
@@ -268,13 +277,14 @@ class Workbench:
     def show_view(self):
         i=self.selected()
         if i is None:return
-        c=self.cases[i];folder=self.preview_dir or self.output_map.get(i)
+        c=self.cases[i];folder=self.preview_dir if self.preview_index==i else self.output_map.get(i)
         mode=self.view.get()
         if mode=="原图":
             a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
             self.preview_image=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
             self.caption.configure(text=f"{Path(c['image']).name} · {a.shape[1]} × {a.shape[0]} · {a.dtype}")
-        elif not folder:raise ValueError("请先预览分割或运行分析")
+        elif not folder:
+            self.view.set("原图");raise ValueError("请先预览分割或运行分析")
         elif mode=="结果摘要":
             m=json.loads((folder/"manifest.json").read_text(encoding="utf-8"));self.preview_image=None
             self.canvas.delete("all");self.canvas.create_text(16,16,anchor="nw",fill="white",width=max(100,self.canvas.winfo_width()-32),text="\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:24]));self.caption.configure(text="结果摘要 · 完整结果请查看Excel");return
@@ -290,8 +300,29 @@ class Workbench:
         self.canvas.delete("all")
         if self.preview_image is None:
             self.canvas.create_text(max(1,self.canvas.winfo_width())/2,max(1,self.canvas.winfo_height())/2,text="添加图片 · 开始分析",fill="#b5c8d8",font=("Microsoft YaHei UI",14));return
-        im=self.preview_image.copy();im.thumbnail((max(1,self.canvas.winfo_width()-12),max(1,self.canvas.winfo_height()-12)),Image.Resampling.LANCZOS)
-        self.photo=ImageTk.PhotoImage(im);self.canvas.create_image(self.canvas.winfo_width()/2,self.canvas.winfo_height()/2,image=self.photo)
+        im=self.preview_image
+        cw,ch=max(1,self.canvas.winfo_width()),max(1,self.canvas.winfo_height())
+        # Resample only the visible source rectangle, never allocate a huge zoomed image.
+        scale=min(max(1,cw-12)/im.width,max(1,ch-12)/im.height)*self.zoom
+        x=cw/2+self.pan[0]-im.width*scale/2;y=ch/2+self.pan[1]-im.height*scale/2
+        left,top=max(0.,-x/scale),max(0.,-y/scale)
+        right,bottom=min(im.width,(cw-x)/scale),min(im.height,(ch-y)/scale)
+        if right<=left or bottom<=top:return
+        dw=max(1,round((right-left)*scale));dh=max(1,round((bottom-top)*scale))
+        visible=im.resize((dw,dh),Image.Resampling.NEAREST if self.zoom>1 else Image.Resampling.BILINEAR,box=(left,top,right,bottom))
+        self.photo=ImageTk.PhotoImage(visible);self.canvas.create_image(x+left*scale,y+top*scale,image=self.photo,anchor="nw")
+    def fit(self):
+        self.zoom=1.;self.pan=[0.,0.];self.render()
+    def change_zoom(self,factor):
+        self.zoom=max(1.,min(16.,self.zoom*factor))
+        if self.zoom==1:self.pan=[0.,0.]
+        self.render()
+    def pan_start(self,event):
+        self.drag=(event.x,event.y)
+    def pan_move(self,event):
+        if self.drag and self.zoom>1:
+            self.pan[0]+=event.x-self.drag[0];self.pan[1]+=event.y-self.drag[1]
+            self.drag=(event.x,event.y);self.render()
     def start(self,d,out,kind,review_root=None):
         self.busy=True;self.progress.set(0);self.status.set("正在 CPU 分析…")
         for b in self.work_buttons:b.state(["disabled"])
@@ -305,7 +336,7 @@ class Workbench:
         i=self.selected()
         if i is None:raise ValueError("请选择样本")
         d=self.config();d["cases"]=[d["cases"][i]]
-        out=Path(self.tmp.name)/datetime.now().strftime("%Y%m%d_%H%M%S_%f");self.start(d,out,"preview")
+        out=Path(self.tmp.name)/datetime.now().strftime("%Y%m%d_%H%M%S_%f");self.pending_preview_index=i;self.start(d,out,"preview")
     def run(self):
         d=self.config()
         if not d["cases"]:raise ValueError("请添加样本")
@@ -341,8 +372,8 @@ class Workbench:
                 for b in self.work_buttons:b.state(["!disabled"])
                 if kind=="error":self.status.set("分析失败："+value);continue
                 typ,out,n,f=value;self.status.set(f"完成：成功 {n}，失败 {f} · {out}");self.progress.set(100)
-                if typ=="preview" and n:
-                    self.preview_dir=out/"case_00001";self.view.set("分割叠加");self.safe(self.show_view)
+                if typ=="preview" and n and self.selected()==self.pending_preview_index:
+                    self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.view.set("分割叠加");self.safe(self.show_view)
                 elif typ!="preview":self.bind_results(out)
         except queue.Empty:pass
         self.root.after(100,self.poll)
