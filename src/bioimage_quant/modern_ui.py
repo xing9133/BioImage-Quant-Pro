@@ -4,10 +4,11 @@ from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
-from PIL import Image,ImageTk
+from PIL import Image,ImageTk,ImageDraw
 from .assay_dialog import DEFAULTS
 from .assay_runner import run_job,load_plane,load_rgb_local,visualize
 from .assay_review import open_editor
+from .demo_tasks import create_demo
 from . import __version__
 import numpy as np
 
@@ -22,6 +23,7 @@ RGB={"transwell","colony","ihc","ihc_hscore","oil_red_o"}
 NO_REVIEW={"coloc","nc","nc_auto","ihc_hscore"}
 TITLES={"threshold":"阈值","min_area":"最小面积 (px²)","watershed":"分离粘连对象","seed_distance":"种子间距 (px)","pixel_size_um":"像素尺寸 (μm/px)","max_area":"最大面积 (px²)","min_circularity":"最小圆形度","max_circularity":"最大圆形度","engine":"分割算法","positive_threshold":"阳性阈值","nuclear_threshold":"核阈值","background":"背景强度","positive_fraction":"核内阳性像素比例","threshold_a":"A 通道阈值","threshold_b":"B 通道阈值","background_a":"A 背景","background_b":"B 背景","dab_threshold":"DAB OD 阈值","tissue_od_threshold":"组织 OD 阈值","soma_radius":"胞体厚度半径","sholl_step_px":"Sholl 半径间隔 (px)","sholl_max_px":"Sholl 最大半径 (px)","ring_width_px":"环带宽度 (px)","ring_count":"环带数","min_plaque_area":"最小斑块面积","window":"纹理窗口","closing":"闭运算次数","mode":"划痕算法","factor":"自适应阈值系数","orientation":"划痕方向","soma_x":"胞体中心 X","soma_y":"胞体中心 Y","plated_cells":"接种细胞数","thresholds":"H-score 分级阈值","cell_threshold":"细胞体阈值"}
 ENUMS={"orientation":["vertical","horizontal"],"engine":["purple","otsu","local","hsv","lab"],"mode":["fixed","multiscale","gradient","entropy"]}
+PARAM_HELP={"threshold":"原始强度阈值；紫色分割使用0–1的颜色分数，划痕使用纹理阈值。","min_area":"过滤小对象；应按倍率和真实对象大小校准。","pixel_size_um":"未标定可留空；此时面积和长度只以像素为单位。","positive_threshold":"原始像素值，使用阴性对照确定。","background":"原始背景平均强度；不使用显示增强后的数值。","watershed":"尝试分开粘连对象，须人工检查。","seed_distance":"种子间距越大，通常分离对象越少。","positive_fraction":"0–1；单个核内达到阳性阈值的像素比例。","soma_x":"可留空；Sholl分析需要同时提供胞体X和Y。","thresholds":"三个递增OD阈值，用英文逗号分隔。","mode":"固定阈值或自适应多尺度、梯度、局部熵。","factor":"自适应阈值倍率；使用校准集确定。"}
 # Include useful optional controls that were missing from old templates.
 def defaults(assay):
     d=copy.deepcopy(DEFAULTS[assay])
@@ -78,9 +80,9 @@ class Workbench:
     def __init__(self,root):
         self.root=root;setup_style(root)
         root.title("BioImage Quant Pro | 科研图像定量工作站")
-        root.geometry("1320x850");root.minsize(1000,700)
+        root.geometry(f"{min(1440,root.winfo_screenwidth()-60)}x{min(880,root.winfo_screenheight()-100)}");root.minsize(960,640)
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
-        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.preview_index=None
+        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
         self.progress=tk.DoubleVar(value=0)
@@ -98,21 +100,23 @@ class Workbench:
         navcanvas.bind("<Leave>",lambda e:navcanvas.unbind_all("<MouseWheel>"))
         navcanvas.bind("<Button-4>",lambda e:navcanvas.yview_scroll(-3,"units"));navcanvas.bind("<Button-5>",lambda e:navcanvas.yview_scroll(3,"units"))
         self.nav_buttons={}
+        tk.Button(menu,text="  首页 / 快速开始",anchor="w",relief="flat",bd=0,highlightthickness=0,padx=12,pady=10,bg="#20566a",fg="white",activebackground="#25435c",command=lambda:self.safe(self.home)).pack(fill="x",padx=8,pady=(0,6))
         for cat,items in CATEGORIES:
             tk.Label(menu,text=cat,bg=NAV,fg="#8ca6bc",anchor="w",font=("Microsoft YaHei UI",9,"bold")).pack(fill="x",padx=16,pady=(12,4))
             for key,name in items:
-                b=tk.Button(menu,text=name,anchor="w",relief="flat",bd=0,padx=16,pady=5,bg=NAV,fg="#e2edf6",activebackground="#25435c",activeforeground="white",command=lambda k=key:self.switch(k))
+                b=tk.Button(menu,text=name,anchor="w",relief="flat",bd=0,highlightthickness=0,padx=16,pady=5,bg=NAV,fg="#e2edf6",activebackground="#25435c",activeforeground="white",command=lambda k=key:self.switch(k))
                 b.pack(fill="x",padx=6);self.nav_buttons[key]=b
         tk.Label(menu,text="蛋白与手工标注",bg=NAV,fg="#8ca6bc",anchor="w").pack(fill="x",padx=16,pady=(12,4))
         for key,name in (("western","Western blot"),("spines","树突棘标注")):
-            tk.Button(menu,text=name,bg=NAV,fg="#e2edf6",relief="flat",anchor="w",padx=16,pady=5,command=lambda k=key:self.annotation(k)).pack(fill="x",padx=6)
+            tk.Button(menu,text=name,bg=NAV,fg="#e2edf6",relief="flat",bd=0,highlightthickness=0,anchor="w",padx=16,pady=5,command=lambda k=key:self.annotation(k)).pack(fill="x",padx=6)
         tk.Label(nav,text=f"CPU · 免费研究预览版\n{__version__}",bg=NAV,fg="#8ca6bc",justify="left",anchor="w").pack(fill="x",padx=18,pady=14)
         main=ttk.Frame(root,padding=16);main.grid(row=0,column=1,sticky="nsew");main.columnconfigure(0,weight=1);main.rowconfigure(2,weight=1)
         header=ttk.Frame(main);header.grid(row=0,column=0,sticky="ew")
         self.title=ttk.Label(header,text=NAMES[self.assay],style="Title.TLabel");self.title.pack(side="left")
-        ttk.Label(header,text="研究用途 · 未验证算法结果需人工复核",foreground=MUTED).pack(side="right")
+        ttk.Button(header,text="使用指南",command=lambda:self.safe(self.home)).pack(side="right")
+        ttk.Label(header,text="本地 CPU  ·  研究预览",foreground=MUTED).pack(side="right",padx=10)
         toolbar=ttk.Frame(main);toolbar.grid(row=1,column=0,sticky="ew",pady=(12,12))
-        for label,fn in [("打开任务",self.load),("保存任务",self.save),("添加图片",self.add),("移除样本",self.remove),("载入结果",self.load_result)]:
+        for label,fn in [("打开任务",self.load),("保存任务",self.save),("添加图片",self.add),("载入结果",self.load_result)]:
             self.button(toolbar,label,fn).pack(side="left",padx=(0,5))
         self.button(toolbar,"运行批量分析",self.run,True).pack(side="right")
         split=ttk.Panedwindow(main,orient="horizontal");split.grid(row=2,column=0,sticky="nsew")
@@ -122,7 +126,7 @@ class Workbench:
         tools=ttk.Frame(center,style="Card.TFrame");tools.grid(row=0,column=0,sticky="ew")
         ttk.Label(tools,text="图像工作区",style="Section.TLabel").pack(side="left")
         self.view=tk.StringVar(value="原图")
-        box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.show_view())
+        box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","双图对照","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.show_view())
         ttk.Button(tools,text="适应窗口",command=self.fit).pack(side="right",padx=3)
         ttk.Button(tools,text="＋",width=3,command=lambda:self.change_zoom(1.25)).pack(side="right")
         ttk.Button(tools,text="−",width=3,command=lambda:self.change_zoom(.8)).pack(side="right")
@@ -132,12 +136,13 @@ class Workbench:
         self.caption=ttk.Label(center,text="添加样本后选择一张图片",style="Muted.TLabel");self.caption.grid(row=2,column=0,sticky="ew")
         actions=ttk.Frame(center,style="Card.TFrame");actions.grid(row=3,column=0,sticky="ew",pady=8)
         ttk.Label(actions,text="样本列表",style="Section.TLabel").pack(side="left")
-        for label,fn in [("预览分割",self.preview),("人工复核",self.review),("汇总复核",self.consolidate)]:
+        for label,fn in [("预览分割",self.preview),("人工复核",self.review),("汇总复核",self.consolidate),("移除",self.remove)]:
             self.button(actions,label,fn).pack(side="right",padx=3)
         self.tree=ttk.Treeview(center,columns=("group","rep","field","file","state"),show="headings",selectmode="browse",height=6)
         for k,label,w in [("group","分组",78),("rep","重复ID",80),("field","视野",55),("file","图片",230),("state","状态",80)]:
             self.tree.heading(k,text=label);self.tree.column(k,width=w,stretch=k=="file")
-        self.tree.grid(row=4,column=0,sticky="nsew");self.tree.bind("<<TreeviewSelect>>",lambda e:self.selected_changed())
+        self.tree.grid(row=4,column=0,sticky="nsew");
+        self.tree.tag_configure("even",background="#f3f7fa");self.tree.bind("<<TreeviewSelect>>",lambda e:self.selected_changed())
         params.columnconfigure(0,weight=1);params.rowconfigure(2,weight=1)
         ttk.Label(params,text="分析参数",style="Section.TLabel").grid(row=0,column=0,sticky="w")
         ttk.Label(params,text="统一参数 · 原始强度单位 · 先用对照校准",style="Muted.TLabel",wraplength=270).grid(row=1,column=0,sticky="ew",pady=(5,8))
@@ -156,6 +161,7 @@ class Workbench:
         ttk.Label(foot,textvariable=self.status,wraplength=760).grid(row=0,column=0,sticky="w")
         ttk.Progressbar(foot,variable=self.progress,maximum=100,length=160).grid(row=0,column=1,sticky="e")
         self.make_form();self.highlight();self.refresh();root.after(100,self.poll);root.protocol("WM_DELETE_WINDOW",self.close)
+        root.bind("<Control-o>",lambda e:self.safe(self.load));root.bind("<Control-s>",lambda e:self.safe(self.save));root.bind("<F5>",lambda e:self.safe(self.preview))
     def button(self,parent,text,fn,accent=False):
         b=ttk.Button(parent,text=text,style="Accent.TButton" if accent else "TButton",command=lambda:self.safe(fn));self.work_buttons.append(b);return b
     def safe(self,fn):
@@ -169,6 +175,30 @@ class Workbench:
         if self.cases and not messagebox.askyesno("切换实验","当前样本列表将清空，请先保存任务。继续？",parent=self.root):return
         self.assay=k;self.cases=[];self.settings=defaults(k);self.result_dir=None;self.output_map={};self.preview_dir=None
         self.title.configure(text=NAMES[k]);self.highlight();self.make_form();self.refresh()
+    def home(self):
+        win=tk.Toplevel(self.root);win.title("BioImage Quant Pro · 快速开始");win.configure(bg=BG);win.geometry("860x660");win.minsize(650,520)
+        body=ttk.Frame(win,padding=24);body.pack(fill="both",expand=True)
+        ttk.Label(body,text="让科研图像定量更简单",style="Title.TLabel").pack(anchor="w")
+        ttk.Label(body,text="免费研究预览 · 离线 CPU · 保留原始数据与分析记录",foreground=MUTED).pack(anchor="w",pady=(5,20))
+        for n,title,desc in [("01","选择实验","按实验类型选择模块，导入同一生物学重复的图像。"),("02","校准参数","用代表性对照图预览分割，再统一参数批量运行。"),("03","复核与导出","检查标签及质量警告，保存复核记录，重新汇总Excel。")]:
+            card=ttk.Frame(body,style="Card.TFrame",padding=14);card.pack(fill="x",pady=5)
+            ttk.Label(card,text=n+"  "+title,style="Section.TLabel").pack(anchor="w");ttk.Label(card,text=desc,style="Muted.TLabel",wraplength=700).pack(anchor="w",pady=4)
+        ttk.Label(body,text="内置练习（人工生成的演示图，不是实验数据）",foreground=MUTED).pack(anchor="w",pady=(15,6))
+        buttons=ttk.Frame(body);buttons.pack(fill="x")
+        def demo(key):
+            try:
+                if self.busy:return
+                if self.cases and not messagebox.askyesno("载入演示","替换当前任务？请先保存。",parent=win):return
+                directory=filedialog.askdirectory(parent=win,title="选择演示数据保存位置（文件将保留）")
+                if not directory:return
+                job=create_demo(Path(directory)/datetime.now().strftime("SYNTHETIC_demo_%Y%m%d_%H%M%S_%f"),key)
+                self.apply_job(job);self.status.set("已载入模拟练习；F5预览分割。不得用于发表。");win.destroy()
+            except Exception as ex:messagebox.showerror("演示加载失败",str(ex),parent=win)
+        for key,title in (("transwell","Transwell 练习"),("edu","EdU 双通道练习"),("microglia","骨架与 Sholl 练习")):
+            ttk.Button(buttons,text=title,command=lambda k=key:demo(k)).pack(side="left",padx=(0,6))
+        ttk.Label(body,text="快捷键：Ctrl+O 打开任务 · Ctrl+S 保存任务 · F5 预览分割",foreground=MUTED).pack(anchor="w",pady=(20,5))
+        ttk.Label(body,text="结果为候选定量，真实科研图像需验证。软件不做诊断，也不会修改原图。",foreground=MUTED,wraplength=720).pack(anchor="w")
+        ttk.Button(body,text="进入工作区",style="Accent.TButton",command=win.destroy).pack(anchor="e",pady=10)
     def make_form(self):
         for w in self.form.winfo_children():w.destroy()
         self.fields={}
@@ -183,9 +213,17 @@ class Workbench:
                 if path[-1] in ENUMS:ttk.Combobox(self.form,textvariable=v,values=ENUMS[path[-1]],state="readonly").pack(fill="x")
                 else:ttk.Entry(self.form,textvariable=v).pack(fill="x")
             self.fields[path]=(v,value)
+            hint=PARAM_HELP.get(path[-1])
+            if hint:ttk.Label(self.form,text=hint,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=(2,2))
+            v.trace_add("write",lambda *args:self.parameters_changed())
         self.formcanvas.yview_moveto(0)
+    def parameters_changed(self):
+        self.preview_signature=None
+        self.preview_dir=None
+        if self.view.get()!="原图":self.view.set("原图");self.preview_image=None;self.render()
+        if not self.busy:self.status.set("参数已修改 · 请重新预览；既有批次仍保留原始参数")
     def reset(self):
-        self.settings=defaults(self.assay);self.make_form()
+        self.settings=defaults(self.assay);self.make_form();self.parameters_changed()
     def config(self):
         d=copy.deepcopy(self.settings)
         for path,(v,original) in self.fields.items():put(d,path,parse_value(v.get(),original,path))
@@ -249,9 +287,9 @@ class Workbench:
         self.tree.delete(*self.tree.get_children())
         for i,c in enumerate(self.cases):
             folder=self.output_map.get(i);status="已确认" if folder and (folder/"review/confirmation.json").is_file() else "已分析" if folder else "待分析"
-            self.tree.insert("","end",iid=str(i),values=(c["group"],c["replicate"],c["field"],Path(c["image"]).name,status))
+            self.tree.insert("","end",iid=str(i),values=(c["group"],c["replicate"],c["field"],Path(c["image"]).name,status),tags=("even",) if i%2 else ())
         if self.cases:self.tree.selection_set("0")
-        else:self.preview_image=None;self.render()
+        else:self.view.set("原图");self.preview_image=None;self.summary_text=None;self.render()
     def selected_changed(self):
         self.preview_dir=None;self.preview_index=None;self.view.set("原图");self.zoom=1.;self.pan=[0.,0.]
         if not self.busy:self.safe(self.show_view)
@@ -287,7 +325,14 @@ class Workbench:
             self.view.set("原图");raise ValueError("请先预览分割或运行分析")
         elif mode=="结果摘要":
             m=json.loads((folder/"manifest.json").read_text(encoding="utf-8"));self.preview_image=None
-            self.canvas.delete("all");self.canvas.create_text(16,16,anchor="nw",fill="white",width=max(100,self.canvas.winfo_width()-32),text="\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:24]));self.caption.configure(text="结果摘要 · 完整结果请查看Excel");return
+            self.summary_text="\\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:12])
+            self.caption.configure(text="结果摘要 · 完整指标及警告见 manifest.json / Excel");self.render();return
+        elif mode=="双图对照":
+            a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
+            raw=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
+            with Image.open(folder/"overlay.png") as im:overlay=im.copy()
+            self.preview_image=compare_images(raw,overlay)
+            self.caption.configure(text="左：原图  |  右：分割叠加  ·  对照图仅供显示")
         else:
             p=folder/"overlay.png"
             if mode=="骨架 / 合并":
@@ -296,8 +341,9 @@ class Workbench:
             self.caption.configure(text="仅显示预览；定量使用原始像素")
         self.render()
     def render(self):
-        if self.view.get()=="结果摘要" and self.preview_image is None:return
         self.canvas.delete("all")
+        if self.view.get()=="结果摘要" and self.preview_image is None and self.summary_text:
+            self.canvas.create_text(16,16,anchor="nw",fill="white",width=max(100,self.canvas.winfo_width()-32),text=self.summary_text);return
         if self.preview_image is None:
             self.canvas.create_text(max(1,self.canvas.winfo_width())/2,max(1,self.canvas.winfo_height())/2,text="添加图片 · 开始分析",fill="#b5c8d8",font=("Microsoft YaHei UI",14));return
         im=self.preview_image
@@ -325,6 +371,7 @@ class Workbench:
             self.drag=(event.x,event.y);self.render()
     def start(self,d,out,kind,review_root=None):
         self.busy=True;self.progress.set(0);self.status.set("正在 CPU 分析…")
+        self.running_signature=json.dumps(d["settings"],sort_keys=True,allow_nan=False)
         for b in self.work_buttons:b.state(["disabled"])
         def worker():
             try:
@@ -363,6 +410,9 @@ class Workbench:
         if self.busy:return
         from .annotation_ui import open_annotation
         open_annotation(self.root,assay)
+    def same_settings(self):
+        try:return json.dumps(self.config()["settings"],sort_keys=True,allow_nan=False)==self.running_signature
+        except Exception:return False
     def poll(self):
         try:
             while True:
@@ -372,8 +422,8 @@ class Workbench:
                 for b in self.work_buttons:b.state(["!disabled"])
                 if kind=="error":self.status.set("分析失败："+value);continue
                 typ,out,n,f=value;self.status.set(f"完成：成功 {n}，失败 {f} · {out}");self.progress.set(100)
-                if typ=="preview" and n and self.selected()==self.pending_preview_index:
-                    self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.view.set("分割叠加");self.safe(self.show_view)
+                if typ=="preview" and n and self.selected()==self.pending_preview_index and self.same_settings():
+                    self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.view.set("双图对照");self.safe(self.show_view)
                 elif typ!="preview":self.bind_results(out)
         except queue.Empty:pass
         self.root.after(100,self.poll)
@@ -381,6 +431,13 @@ class Workbench:
         if self.busy:messagebox.showinfo("分析中","请待当前本地任务结束后关闭。",parent=self.root);return
         self.tmp.cleanup();self.root.destroy()
 
+def compare_images(raw,overlay):
+    if raw.size!=overlay.size:raise ValueError("原图和分割图尺寸不一致")
+    raw=raw.convert("RGB");overlay=overlay.convert("RGB")
+    raw.thumbnail((1600,1600));overlay=overlay.resize(raw.size,Image.Resampling.BILINEAR)
+    w,h=raw.size;result=Image.new("RGB",(2*w+12,h),(24,36,49));result.paste(raw,(0,0));result.paste(overlay,(w+12,0))
+    return result
+
 def main():
-    root=tk.Tk();Workbench(root);root.mainloop()
+    root=tk.Tk();app=Workbench(root);root.after(200,app.home);root.mainloop()
 if __name__=="__main__":main()

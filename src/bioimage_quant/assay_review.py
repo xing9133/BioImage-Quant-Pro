@@ -90,7 +90,7 @@ def open_editor(parent,folder):
     if markers:ttk.Combobox(bar,textvariable=marker,values=["Primary","Merge",*markers],state="readonly",width=16).pack(side="left")
     canvas=tk.Canvas(win,bg="#222");canvas.pack(fill="both",expand=True)
     ttk.Label(win,textvariable=status).pack(fill="x")
-    state={"photo":None,"transform":None,"undo":[],"saved":False}
+    state={"photo":None,"transform":None,"undo":[],"saved":False,"stroke":None,"last":None}
     def render():
         name=layer.get();a=labels[name];im=signal if show_signal.get() and signal is not None else images[name]
         if marker.get() in markers:im=markers[marker.get()]
@@ -105,7 +105,7 @@ def open_editor(parent,folder):
         state["photo"]=ImageTk.PhotoImage(Image.fromarray(rgb).resize((dw,dh),Image.Resampling.NEAREST))
         canvas.delete("all");canvas.create_image(ox,oy,image=state["photo"],anchor="nw")
         status.set(f"{name} | 前景 {int((a>0).sum())} px² | 标签 {len(np.unique(a[a>0]))} | 复核后重新计算所有指标")
-    def click(ev):
+    def click(ev,continuing=False):
         if state["saved"] or not state["transform"]:return
         name=layer.get();a=labels[name];ox,oy,dw,dh,w,h=state["transform"]
         if not ox<=ev.x<ox+dw or not oy<=ev.y<oy+dh:return
@@ -113,6 +113,7 @@ def open_editor(parent,folder):
         if not region[y,x]:return
         try:
             mode=tool.get()
+            if continuing and (mode not in ("paint","erase") or state["stroke"] is None or state["stroke"][0]!=name):return
             if mode=="pick":chosen.set(int(a[y,x]));return
             updated=a.copy()
             if mode=="delete":
@@ -121,11 +122,16 @@ def open_editor(parent,folder):
                 rr=radius.get();val=0 if mode=="erase" else chosen.get()
                 if not 1<=rr<=200 or not 0<=val<=1000000:raise ValueError("Invalid brush radius/label")
                 if r["assay"].startswith("scratch") and val>1:raise ValueError("Scratch label must be 0/1")
-                y0,y1=max(0,y-rr),min(h,y+rr+1);x0,x1=max(0,x-rr),min(w,x+rr+1)
-                yy,xx=np.ogrid[y0:y1,x0:x1];sl=(slice(y0,y1),slice(x0,x1))
-                updated[sl][((xx-x)**2+(yy-y)**2<=rr**2)&region[sl]]=val
+                previous=state["last"] if continuing and state["last"] is not None else (x,y)
+                paint_segment(updated,region,previous,(x,y),rr,val)
+                state["last"]=(x,y)
             if not np.array_equal(a,updated):
-                state["undo"].append((name,a));state["undo"]=state["undo"][-10:];labels[name]=updated;render()
+                if not continuing or state["stroke"] is None:
+                    state["undo"].append((name,a));state["undo"]=state["undo"][-max(1,min(10,128*1024*1024//a.nbytes)):]
+                labels[name]=updated;render()
+            if not continuing and mode in ("paint","erase"):
+                state["stroke"]=(name,mode)
+                if np.array_equal(a,updated):state["undo"].append((name,a));state["undo"]=state["undo"][-max(1,min(10,128*1024*1024//a.nbytes)):]
         except Exception as ex:messagebox.showerror("校正失败",str(ex),parent=win)
     def undo():
         if state["saved"] or not state["undo"]:return
@@ -137,5 +143,19 @@ def open_editor(parent,folder):
         try:save_correction(folder,labels,reviewer);state["saved"]=True;status.set("复核已保存；使用汇总复核重新计算 Excel。")
         except Exception as ex:messagebox.showerror("保存失败",str(ex),parent=win)
     ttk.Button(bar,text="撤销",command=undo).pack(side="left");ttk.Button(bar,text="确认保存",command=confirm).pack(side="left")
-    canvas.bind("<Button-1>",click);canvas.bind("<Configure>",lambda ev:render());layer.trace_add("write",lambda *args:render());marker.trace_add("write",lambda *args:render())
+    def end_stroke(ev=None):state.update(stroke=None,last=None)
+    canvas.bind("<Button-1>",lambda ev:(end_stroke(),click(ev)));canvas.bind("<B1-Motion>",lambda ev:click(ev,True));canvas.bind("<ButtonRelease-1>",end_stroke);canvas.bind("<Configure>",lambda ev:render());layer.trace_add("write",lambda *args:render());marker.trace_add("write",lambda *args:render())
     render()
+
+
+def paint_segment(labels,region,start,end,radius,value):
+    """Interpolate native-coordinate brush disks; clip to eligible analysis pixels."""
+    import math
+    x0,y0=start;x1,y1=end
+    n=max(1,math.ceil(math.hypot(x1-x0,y1-y0)/max(1,radius/2)))
+    h,w=labels.shape
+    for i in range(n+1):
+        x=round(x0+(x1-x0)*i/n);y=round(y0+(y1-y0)*i/n)
+        lo,hi=max(0,y-radius),min(h,y+radius+1);left,right=max(0,x-radius),min(w,x+radius+1)
+        yy,xx=np.ogrid[lo:hi,left:right];sl=(slice(lo,hi),slice(left,right))
+        labels[sl][((xx-x)**2+(yy-y)**2<=radius**2)&region[sl]]=value
