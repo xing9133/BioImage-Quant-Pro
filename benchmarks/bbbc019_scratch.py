@@ -14,21 +14,22 @@ from bioimage_quant.cell_assays import scratch
 URLS={n:f"https://data.broadinstitute.org/bbbc/BBBC019/{n}.zip" for n in ("TScratch","SN15")}
 SETTINGS={"threshold":.03,"window":15,"closing":3,"orientation":"vertical"}
 def pair_members(names):
-    files=[n for n in names if not n.endswith("/") and not Path(n).name.startswith(".") and "__MACOSX" not in n]
-    masks=[n for n in files if n.lower().endswith(".png")]
-    originals=[n for n in files if Path(n).suffix.lower() in (".tif",".tiff",".jpg",".jpeg",".bmp")]
+    from pathlib import PurePosixPath
+    files=[PurePosixPath(n) for n in names if not n.endswith("/") and "__MACOSX" not in n]
+    originals=[n for n in files if n.parent.name=="images" and n.suffix.lower() in (".tif",".tiff",".jpg",".jpeg",".bmp",".png")]
+    masks=[n for n in files if n.parent.name=="manual" and n.suffix.lower()==".png"]
     pairs=[]
     for src in originals:
-        exact=[n for n in masks if Path(n).name.lower()==Path(src).name.lower()+".png"]
-        same=[n for n in masks if Path(n).stem.lower()==Path(src).stem.lower()]
-        matches=exact or same
-        if len(matches)==1:pairs.append((src,matches[0]))
+        matches=[m for m in masks if m.parent.parent==src.parent.parent and m.stem.lower()==src.stem.lower()+"_manual"]
+        if len(matches)!=1:raise ValueError(f"Missing or ambiguous manual reference: {src}")
+        pairs.append((str(src),str(matches[0])))
+    if len({m for _,m in pairs})!=len(pairs):raise ValueError("Duplicate reference")
     return pairs
 def evaluate_zip(name,raw):
     rows=[];failures=[]
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         members=z.namelist();pairs=pair_members(members)
-        print("Archive image members:",json.dumps([n for n in members if not n.endswith("/") and "__MACOSX" not in n and not Path(n).name.startswith(".")],ensure_ascii=False))
+        print(name, "paired manual references:",len(pairs))
         for src,mask in pairs:
             try:
                 with Image.open(io.BytesIO(z.read(src))) as im:
@@ -62,5 +63,5 @@ def main():
     report={"source":"https://bbbc.broadinstitute.org/BBBC019","license":"CC BY 3.0","settings":SETTINGS,"reference_polarity":"black=gap, white=cell foreground","status":"exploratory fixed-parameter baseline; not held-out validation or paired closure assessment","datasets":sets}
     Path(a.output).write_text(json.dumps(report,indent=2,allow_nan=False),encoding="utf-8")
     print(json.dumps([{k:v for k,v in s.items() if k not in ("rows","archive_members","failures")} for s in sets],indent=2))
-    if not any(s["evaluated"] for s in sets):raise SystemExit(2)
+    if any(s["evaluated"]!=s.get("expected_pairs") for s in sets):raise SystemExit(2)
 if __name__=="__main__":main()
