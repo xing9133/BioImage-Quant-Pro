@@ -31,7 +31,8 @@ def relation_scores(ref,pred):
         t=sum(mapping.get(j) in rt for j in pt)
         out[ch+"_overlap_membership_f1"]=f1(t,len(rt),len(pt))
         for metric in ("overlapping_percent","paired_percent"):
-            k=ch+"_"+metric;x,y=ref.metrics[k],pred.metrics[k]
+            k=ch+"_"+metric if metric=="overlapping_percent" else "paired_"+ch+"_percent"
+            x,y=ref.metrics[k],pred.metrics[k]
             out["absolute_"+k+"_error_pp"]=abs(x-y) if x is not None and y is not None else None
     out["absolute_overlap_area_error_px2"]=abs(ref.metrics["overlap_area_px2"]-pred.metrics["overlap_area_px2"])
     return out
