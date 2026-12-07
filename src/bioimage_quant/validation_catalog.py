@@ -6,7 +6,7 @@ from .workspace import digest
 REPORTS={"source_evaluation.json":"source_holdout","evaluation.json":"recipe_holdout",
          "pair_evaluation.json":"paired_holdout","validation.json":"scalar_reference",
          "comparison.json":"comparison","iteration_report.json":"calibration",
-         "bbbc019_report.json":"public_benchmark","campaign_report.json":"validation_campaign"}
+         "bbbc019_report.json":"public_benchmark","campaign_report.json":"validation_campaign","channel_evaluation.json":"channel_reference","multi_assay_public_audit.json":"public_source_audit"}
 def inspect_run(folder):
     folder=Path(folder)
     rows=[]
@@ -28,6 +28,11 @@ def inspect_run(folder):
         elif kind=="scalar_reference":row["replicate_agreement"]=d.get("replicate_agreement");row["valid_fields"]=d.get("valid_fields");row["expected_fields"]=d.get("expected_fields")
         elif kind=="comparison":row["matched_fields"]=len(d.get("rows",[]));row["failed_fields"]=len(d.get("failures",[]))
         elif kind=="public_benchmark":row["datasets"]=[{k:v for k,v in s.items() if k in ("dataset","evaluated","expected_pairs","mean_dice","median_dice","sha256","error")} for s in d.get("datasets",[])]
+        elif kind=="channel_reference":row["aggregate"]=d.get("aggregate");row["evaluated_fields"]=len(d.get("fields",[]));row["failed_fields"]=len(d.get("failures",[]))
+        elif kind=="public_source_audit":
+            row["scope"]="execution_or_external_algorithm_only"
+            row["real_images_computed"]=d.get("real_images_computed");row["independent_reference_fields"]=d.get("independent_reference_fields")
+            row["datasets"]=[{k:v for k,v in s.items() if k in ("id","evidence_kind","computed","independent_reference_fields","error","source")} for s in d.get("datasets",[])]
         elif kind=="validation_campaign":
             row["real_fields_evaluated"]=d.get("real_fields_evaluated");row["synthetic_fields_evaluated"]=d.get("synthetic_fields_evaluated");row["datasets"]=d.get("datasets")
         elif kind=="calibration":row["remote_calls"]=d.get("remote_calls");row["scope"]="calibration_only"
