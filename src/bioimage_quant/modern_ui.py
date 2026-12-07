@@ -99,6 +99,7 @@ class Workbench:
         self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
         self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500;self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False;self.primary_max=255.
+        self.recommendation=None;self.show_advanced=tk.BooleanVar(value=False)
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
         self.progress=tk.DoubleVar(value=0)
         root.grid_columnconfigure(1,weight=1);root.grid_rowconfigure(0,weight=1)
@@ -179,6 +180,7 @@ class Workbench:
         self.formcanvas.bind("<Enter>",lambda e:self.formcanvas.bind_all("<MouseWheel>",lambda q:self.formcanvas.yview_scroll(-int(q.delta/120),"units")))
         self.formcanvas.bind("<Leave>",lambda e:self.formcanvas.unbind_all("<MouseWheel>"))
         preview_controls=ttk.Frame(params,style="Card.TFrame");preview_controls.grid(row=3,column=0,sticky="ew",pady=(6,3))
+        self.button(preview_controls,"智能推荐并预览",self.recommend_parameters,True).pack(fill="x",pady=(0,3))
         ttk.Checkbutton(preview_controls,text="自动预览（调参后更新）",variable=self.auto_preview,command=self.toggle_auto_preview).pack(anchor="w")
         ttk.Label(preview_controls,text="F5 手动预览 · 原始分辨率计算",style="Muted.TLabel").pack(anchor="w")
         self.button(preview_controls,"恢复默认参数",self.reset).pack(fill="x",pady=(4,0))
@@ -209,7 +211,7 @@ class Workbench:
     def switch(self,k):
         if self.busy or k==self.assay:return
         if self.cases and not messagebox.askyesno("切换实验","当前样本列表将清空，请先保存任务。继续？",parent=self.root):return
-        self.assay=k;self.cases=[];self.settings=defaults(k);self.result_dir=None;self.output_map={};self.preview_dir=None
+        self.recommendation=None;self.assay=k;self.cases=[];self.settings=defaults(k);self.result_dir=None;self.output_map={};self.preview_dir=None
         self.title.configure(text=NAMES[k]);self.highlight();self.make_form();self.refresh()
     def home(self):
         win=tk.Toplevel(self.root);win.title("BioImage Quant Pro · 快速开始");win.configure(bg=BG);win.geometry("860x660");win.minsize(650,520)
@@ -239,26 +241,34 @@ class Workbench:
         for w in self.form.winfo_children():w.destroy()
         self.fields={};self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False
         paths=dict(flatten(self.settings))
+        basic={"threshold","threshold_a","threshold_b","red_threshold","green_threshold","abeta_threshold","iba1_threshold","cd68_threshold","nuclear_threshold","positive_threshold","cell_threshold","live_threshold","dead_threshold","min_area","min_plaque_area","pixel_size_um","watershed","positive_fraction","min_overlap_fraction","engine","mode","soma_mode","threshold_mode","nuclear_mode","probe","background","background_a","background_b"}
+        common=ttk.Frame(self.form,style="Card.TFrame");common.pack(fill="x")
+        ttk.Checkbutton(self.form,text="高级参数（展开全部）",variable=self.show_advanced,command=self.toggle_advanced).pack(anchor="w",pady=(10,2))
+        self.advanced_frame=ttk.Frame(self.form,style="Card.TFrame")
         primary=next((k for k in (("parameters","threshold"),("threshold",),("red_threshold",),("threshold_a",),("abeta_threshold",),("nuclear_threshold",)) if k in paths and type(paths[k]) in (int,float)),None)
         for path,value in flatten(self.settings):
+            parent=common if path[-1] in basic or path==primary or path[0]=="marker_settings" else self.advanced_frame
             label=TITLES.get(path[-1],path[-1]);prefix=" / ".join(path[:-1])
             if prefix and path[0]!="parameters":label=prefix+" / "+label
-            ttk.Label(self.form,text=label,style="Card.TLabel",wraplength=260).pack(anchor="w",pady=(7,2))
+            ttk.Label(parent,text=label,style="Card.TLabel",wraplength=260).pack(anchor="w",pady=(7,2))
             if isinstance(value,bool):
-                v=tk.BooleanVar(value=value);ttk.Checkbutton(self.form,text="启用",variable=v).pack(anchor="w")
+                v=tk.BooleanVar(value=value);ttk.Checkbutton(parent,text="启用",variable=v).pack(anchor="w")
             else:
                 v=tk.StringVar(value="" if value is None else ", ".join(map(str,value)) if isinstance(value,list) else str(value))
-                if path[-1] in ENUMS:ttk.Combobox(self.form,textvariable=v,values=ENUMS[path[-1]],state="readonly").pack(fill="x")
-                else:ttk.Entry(self.form,textvariable=v).pack(fill="x")
+                if path[-1] in ENUMS:ttk.Combobox(parent,textvariable=v,values=ENUMS[path[-1]],state="readonly").pack(fill="x")
+                else:ttk.Entry(parent,textvariable=v).pack(fill="x")
             self.fields[path]=(v,value)
             if path==primary:
                 self.threshold_slider_path=path
-                self.threshold_slider=ttk.Scale(self.form,orient="horizontal",from_=0,to=1,command=self.slider_changed)
+                self.threshold_slider=ttk.Scale(parent,orient="horizontal",from_=0,to=1,command=self.slider_changed)
                 self.threshold_slider.pack(fill="x",pady=(3,0));self.sync_slider()
             hint=PARAM_HELP.get(path[-1])
-            if hint:ttk.Label(self.form,text=hint,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=(2,2))
+            if hint:ttk.Label(parent,text=hint,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=(2,2))
             v.trace_add("write",lambda *args:self.parameters_changed())
-        self.formcanvas.yview_moveto(0)
+        self.toggle_advanced();self.formcanvas.yview_moveto(0)
+    def toggle_advanced(self):
+        if self.show_advanced.get():self.advanced_frame.pack(fill="x")
+        else:self.advanced_frame.pack_forget()
     def sync_slider(self):
         if self.threshold_slider is None or self.threshold_slider_path not in self.fields:return
         var,original=self.fields[self.threshold_slider_path]
@@ -325,12 +335,14 @@ class Workbench:
         if not self.busy:self.status.set("参数已修改 · "+("等待自动预览" if self.auto_preview.get() else "请重新预览")+"；既有批次保留原参数")
         self.schedule_preview()
     def reset(self):
-        self.settings=defaults(self.assay);self.make_form();self.parameters_changed()
+        self.recommendation=None;self.settings=defaults(self.assay);self.make_form();self.parameters_changed()
     def config(self):
         d=copy.deepcopy(self.settings)
         for path,(v,original) in self.fields.items():put(d,path,parse_value(v.get(),original,path))
         # Validate numeric finiteness at serialization boundary.
         result={"schema":1,"assay":self.assay,"settings":d,"cases":copy.deepcopy(self.cases)}
+        rec=self.recommendation
+        if rec and rec.get("assay")==self.assay and rec.get("settings")==d and rec.get("case") in self.cases:result["initial_parameter_suggestion"]=copy.deepcopy(rec)
         json.dumps(result,allow_nan=False)
         return result
     def choose_file(self,title):
@@ -373,7 +385,7 @@ class Workbench:
         self.apply_job(json.loads(Path(p).read_text(encoding="utf-8")))
     def apply_job(self,d):
         if d["schema"]!=1 or d["assay"] not in NAMES:raise ValueError("不支持的任务")
-        self.assay=d["assay"];self.cases=d["cases"];self.settings=d["settings"];self.result_dir=None;self.output_map={};self.preview_dir=None
+        self.recommendation=copy.deepcopy(d.get("initial_parameter_suggestion"));self.assay=d["assay"];self.cases=d["cases"];self.settings=d["settings"];self.result_dir=None;self.output_map={};self.preview_dir=None
         self.title.configure(text=NAMES[self.assay]);self.highlight();self.make_form();self.refresh()
     def save(self):
         d=self.config();p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".json")
@@ -472,6 +484,21 @@ class Workbench:
             try:
                 r,f=run_job(d,out,lambda i,n:self.events.put(("progress",100*i/n)),review_root=review_root,allow_custom_source=custom)
                 self.events.put(("done",(kind,out,len(r),len(f))))
+            except Exception as e:self.events.put(("error",str(e)))
+        threading.Thread(target=worker,daemon=True).start()
+    def recommend_parameters(self):
+        if self.busy:return
+        d=self.selected_job()
+        if not d:raise ValueError("请选择具有代表性的校准视野")
+        from .parameter_suggest import recommend,SUPPORTED
+        if d["assay"] not in SUPPORTED:raise ValueError("该实验需使用现有预设或阴性对照确定阳性阈值，暂不自动推荐。")
+        if not messagebox.askyesno("初始参数建议","使用当前代表性校准视野生成初始分割阈值，并应用到本批统一参数？\n不调整生物学阳性阈值、尺度、面积过滤或其他规则。请检查预览。",parent=self.root):return
+        self.cancel_preview_timer();self.busy=True;self.running_kind="recommendation"
+        self.recommendation_signature=self.current_preview_signature()
+        self.status.set("正在读取原始强度并计算初始建议…");self.progress.set(0)
+        for btn in self.work_buttons:btn.state(["disabled"])
+        def worker():
+            try:self.events.put(("recommendation",recommend(d)))
             except Exception as e:self.events.put(("error",str(e)))
         threading.Thread(target=worker,daemon=True).start()
     def preview(self,automatic=False):
@@ -594,6 +621,12 @@ class Workbench:
                         self.schedule_preview()
                     else:messagebox.showerror("分析失败",explain_error(value)+"\n\n技术信息："+value,parent=self.root)
                     continue
+                if kind=="recommendation":
+                    if self.current_preview_signature()!=self.recommendation_signature:
+                        self.status.set("参数或视野已变化，已丢弃旧建议");self.schedule_preview();continue
+                    self.invalidate_preview();self.recommendation=value;self.settings=copy.deepcopy(value["settings"]);self.make_form()
+                    self.status.set("初始建议已应用 · "+", ".join(x["parameter"]+"="+str(x["suggested"]) for x in value["suggestions"]))
+                    self.safe(self.preview);continue
                 typ,out,n,f=value;self.progress.set(100)
                 if typ=="preview":
                     old=self.last_preview_output;self.last_preview_output=None
