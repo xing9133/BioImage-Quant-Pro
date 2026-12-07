@@ -24,6 +24,7 @@ def test_tissue_dual_marker_denominators_and_manifest(tmp_path):
     assert m["ab_overlap_area_percent_tissue_roi"]==8
     assert m["channel_a_area_overlapping_b_percent"]==50 and m["channel_b_area_overlapping_a_percent"]==50
     assert r["effective"]["specimen_context"]["section_id"]=="S1"
+    assert (tmp_path/"result"/"case_00001"/"marker_merge_overlay.png").is_file()
     assert "Specimen_context" in load_workbook(tmp_path/"result"/"results.xlsx").sheetnames
     assert any("does not establish" in w for w in r["warnings"])
 
