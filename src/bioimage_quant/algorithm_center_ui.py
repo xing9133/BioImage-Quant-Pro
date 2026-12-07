@@ -1,5 +1,6 @@
 """Unified algorithm catalog and explicit new-job version export."""
 import json,queue,threading
+from datetime import datetime
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
@@ -10,7 +11,7 @@ from .algorithm_versions import load_directories,save_directories,copy_snapshot,
 STATUS={"available":"内置可用","user_reviewed_local_candidate":"本地人工审核","candidate_review_required":"候选待审核","invalid":"无效记录"}
 RUNTIME={"current":"版本匹配","revalidation_required":"需重新验证","unknown":"未知"}
 KINDS={"builtin":"内置算法","source":"源码算法","recipe":"参数版本","unknown":"未知"}
-def open_center(parent,job,names):
+def open_center(parent,job,names,on_switch=None):
     win=tk.Toplevel(parent);win.title("BioImage Quant Pro | 算法管理中心");win.geometry("1080x680");win.minsize(850,520)
     top=ttk.Frame(win,padding=16);top.pack(fill="x")
     ttk.Label(top,text="算法管理中心",style="Title.TLabel").pack(anchor="w")
@@ -108,6 +109,18 @@ def open_center(parent,job,names):
         if not messagebox.askyesno("恢复内置运行","移除自定义源码引用，保留当前参数与样本。参数版本的精确回退请使用原任务快照。继续？",parent=win):return
         p=filedialog.asksaveasfilename(parent=win,defaultextension=".json")
         if p:export_rollback(job,p);status.set("已另存内置运行任务："+p)
+    def switch_current():
+        if on_switch is None:raise ValueError("当前窗口不支持直接切换")
+        row=selected()
+        if row["status"]=="invalid":raise ValueError("无效算法不可选用")
+        if not messagebox.askyesno("切换当前任务","将备份当前任务并保存新任务，再加载新任务。参数候选需确认完整验证上下文；源码只在分析时另行授权运行。继续？",parent=win):return
+        dest=filedialog.askdirectory(parent=win,title="选择切换前后任务保存目录")
+        if not dest:return
+        folder=Path(dest)/datetime.now().strftime("algorithm_switch_%Y%m%d_%H%M%S_%f")
+        folder.mkdir(exist_ok=False)
+        write_json(folder/"before.json",job)
+        new=export_selection(job,row,folder/"after.json",confirmed=True)
+        on_switch(job,new);win.destroy()
     def backup():
         p=filedialog.asksaveasfilename(parent=win,defaultextension=".json")
         if p:write_json(Path(p),job);status.set("已备份当前任务："+p)
@@ -116,6 +129,7 @@ def open_center(parent,job,names):
     actions=ttk.Frame(win,padding=(16,4));actions.pack(fill="x")
     for title,fn in (("导入版本",import_version),("导出版本",export_version),("备份当前任务",backup),("另存候选任务",lambda:save_task("candidate")),("另存基线任务",lambda:save_task("baseline")),("恢复内置运行",rollback)):
         ttk.Button(actions,text=title,command=lambda fn=fn:safe(fn)).pack(side="left",padx=3)
+    if on_switch is not None:ttk.Button(actions,text="备份并切换",style="Accent.TButton",command=lambda:safe(switch_current)).pack(side="left",padx=3)
     ttk.Label(win,textvariable=status,padding=12).pack(fill="x")
     tree.bind("<<TreeviewSelect>>",select)
     for var in (search,kind,scope):var.trace_add("write",render)
