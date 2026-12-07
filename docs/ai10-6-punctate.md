@@ -18,3 +18,8 @@ Tandem: assay tandem settings red_mode and green_mode (fixed/local_contrast inde
 - No real-image validation completed. Do not substitute synthetic fixtures for experimental validation.
 
 After this assay adaptation, freeze additional assay expansion and prioritize the shared algorithm management center, real image validation, and release quality. User-controlled AI budgets and explicit review/promotion remain required.
+
+## Integration checkpoint (AI 10.6.3)
+The previous CPU adaptive checkpoint passed Core tests on Windows/Linux, Python 3.11/3.12; Linux legacy GUI smoke passed (run 47839126958).
+New work: modern parameter labels/defaults, explicit red/green input columns, independently editable red and green label layers with hash-audited reanalysis, BODIPY native-plane source studio calibration/holdout and registered isolated batch execution. Existing candidate registry entries must be revalidated after the studio fingerprint changes. Older red-only tandem review bundles are not accepted as two-layer review; redo review from the original baseline or rerun the automatic job.
+Tandem class diagnostic helper compares identity-matched objects and counts separately and leaves undefined ratios blank. Full independent paired-source trial CLI/GUI, class-level acceptance and source registration for tandem remain pending; do not auto-promote two individually good single-channel algorithms. Three new synthetic integration tests added. New CI result pending; no real images, no live model calls and no EXE packaging at this checkpoint.
