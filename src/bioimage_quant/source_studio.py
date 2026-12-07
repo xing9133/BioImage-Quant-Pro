@@ -152,7 +152,8 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
     return {"metrics":{k:mean(mean(r[k] for r in rr) for rr in units.values()) for k in ("dice","object_f1","absolute_count_error")},"fields":rows,"independent_repeats":len(units)}
 
 def studio_fingerprint():
-    return {"baseline":fingerprint(),"studio":digest(Path(__file__).read_bytes())}
+    root=Path(__file__).parent
+    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py")}}
 
 def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_predict):
     if len(job["cases"])>MAX_FIELDS:raise ValueError("Source trial limited to 30 fields")
@@ -161,7 +162,11 @@ def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_
     out=Path(output);out.mkdir(parents=True,exist_ok=False)
     baseline=evaluate_recipe(job,split["calibration"],job["settings"].get("parameters",{}))
     candidate=score_source(job,split["calibration"],source,image_id,predict,out/"calibration_diagnostics")
-    (out/"candidate.py").write_bytes(source.encode("utf-8"))
+    return lock_candidate(out,job,split,source,image_id,baseline,candidate)
+
+def lock_candidate(out,job,split,source,image_id,baseline,candidate):
+    out=Path(out)
+    with (out/"candidate.py").open("xb") as fp:fp.write(source.encode("utf-8"))
     lock={"job":deepcopy(job),"split":split,"image_id":image_id,"source_sha256":digest(source.encode("utf-8")),"fingerprint":studio_fingerprint(),"baseline":baseline,"candidate":candidate,"status":"locked_not_tested"}
     write_json(out/"source_lock.json",lock)
     write_json(out/"lock_hash.json",{"sha256":digest((out/"source_lock.json").read_bytes())})
@@ -176,5 +181,5 @@ def test_source(output,predict=docker_predict):
     job=lock["job"];entries=lock["split"]["test"]
     b=evaluate_recipe(job,entries,job["settings"].get("parameters",{}))
     c=score_source(job,entries,source.decode("utf-8"),lock["image_id"],predict,out/"holdout_diagnostics")
-    r={"baseline":b,"candidate":c,"source_sha256":lock["source_sha256"],"image_id":lock["image_id"],"status":"review_required","limitations":"No automatic activation. Holdout marker only prevents accidental repetition in this folder. Docker reduces risk but is not a hardened security guarantee."}
+    r={"baseline":b,"candidate":c,"lock_sha256":digest(raw),"source_sha256":lock["source_sha256"],"image_id":lock["image_id"],"status":"review_required","limitations":"No automatic activation. Holdout marker only prevents accidental repetition in this folder. Docker reduces risk but is not a hardened security guarantee."}
     write_json(out/"source_evaluation.json",r);return r
