@@ -96,7 +96,9 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
         def apply():
             try:
                 rows=copy.deepcopy(state["rows"])
-                for i,p in zip(ids,paths):rows[i].pop(k+"_channel",None);source(rows[i],k,p)
+                for i,p in zip(ids,paths):
+                    if rows[i].get("cell_reuse"):raise ValueError("请先清除复用细胞标签，再修改通道")
+                    rows[i].pop(k+"_channel",None);source(rows[i],k,p)
                 state["rows"]=rows;confirm.destroy();win.grab_set();refresh()
             except Exception as ex:messagebox.showerror("配对失败",str(ex),parent=confirm)
         ttk.Button(confirm,text="确认这些配对",style="Accent.TButton",command=apply).pack(pady=8)
@@ -107,6 +109,7 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
         if not row or not col:return
         k=keys[int(col[1:])-1];i=int(row);c=copy.deepcopy(state["rows"][i])
         if k in req+opt:
+            if c.get("cell_reuse"):raise ValueError("请先清除复用细胞标签，再修改文件")
             p=filedialog.askopenfilename(parent=win,title="选择 "+names.get(k,k))
             if not p:return
             c.pop(k+"_channel",None);source(c,k,p)
@@ -115,6 +118,14 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
             if v is None:return
             c[k]=float(v) if k=="elapsed_hours" else v.strip()
         state["rows"][i]=c;refresh()
+    def reuse_iba1():
+        from .label_reuse import attach
+        ids=list(map(int,tree.selection()))
+        if len(ids)!=1:raise ValueError("请选择单个已完成通道配对的视野")
+        folder=filedialog.askdirectory(parent=win,title="选择已确认的IBA1形态分析 case 目录")
+        if not folder:return
+        if not messagebox.askyesno("标签复用确认","确认同一动物、切片、视野、像素标定与ROI，所有通道空间对齐？软件不自动配准或证明细胞身份。",parent=win):return
+        i=ids[0];state["rows"][i]=attach(state["rows"][i],assay,settings,folder,confirmed=True);refresh()
     def set_context():
         ids=list(map(int,tree.selection()))
         if not ids:raise ValueError("请先选择需要设置样本类型的行")
@@ -146,7 +157,11 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
     def clear_optional():
         k=key.get()
         if k not in opt:raise ValueError("仅可清除可选掩膜")
-        for i in map(int,tree.selection()):state["rows"][i].pop(k,None);state["rows"][i].pop(k+"_channel",None)
+        for i in map(int,tree.selection()):
+            c=state["rows"][i]
+            if c.get("cell_reuse") and k!="cells":raise ValueError("请先清除复用细胞标签")
+            c.pop(k,None);c.pop(k+"_channel",None)
+            if k=="cells":c.pop("cell_reuse",None)
         refresh()
     def apply():
         validate(state["rows"],assay,settings);on_apply(state["rows"]);win.destroy()
@@ -157,6 +172,7 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
     ttk.Combobox(foot,textvariable=key,values=req[1:]+opt,state="readonly",width=18).pack(side="left")
     ttk.Button(foot,text="配对选中行",command=lambda:safe(assign)).pack(side="left",padx=5)
     ttk.Button(foot,text="清除可选掩膜",command=lambda:safe(clear_optional)).pack(side="left")
+    if assay in ("coloc","bodipy","filipin","amyloid_spatial"):ttk.Button(foot,text="复用已审核IBA1标签",command=lambda:safe(reuse_iba1)).pack(side="left",padx=5)
     ttk.Button(foot,text="应用样本表",style="Accent.TButton",command=lambda:safe(apply)).pack(side="right")
     ttk.Label(win,textvariable=status,padding=(14,0,14,12)).pack(fill="x")
     tree.bind("<Double-1>",lambda ev:safe(lambda:edit(ev)));refresh()
