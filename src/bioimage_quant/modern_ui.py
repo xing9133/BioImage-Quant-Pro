@@ -98,7 +98,7 @@ class Workbench:
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
         self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
-        self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500
+        self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500;self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False;self.primary_max=255.
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
         self.progress=tk.DoubleVar(value=0)
         root.grid_columnconfigure(1,weight=1);root.grid_rowconfigure(0,weight=1)
@@ -237,7 +237,9 @@ class Workbench:
         ttk.Button(body,text="进入工作区",style="Accent.TButton",command=win.destroy).pack(anchor="e",pady=10)
     def make_form(self):
         for w in self.form.winfo_children():w.destroy()
-        self.fields={}
+        self.fields={};self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False
+        paths=dict(flatten(self.settings))
+        primary=next((k for k in (("parameters","threshold"),("threshold",),("red_threshold",),("threshold_a",),("abeta_threshold",),("nuclear_threshold",)) if k in paths and type(paths[k]) in (int,float)),None)
         for path,value in flatten(self.settings):
             label=TITLES.get(path[-1],path[-1]);prefix=" / ".join(path[:-1])
             if prefix and path[0]!="parameters":label=prefix+" / "+label
@@ -249,10 +251,35 @@ class Workbench:
                 if path[-1] in ENUMS:ttk.Combobox(self.form,textvariable=v,values=ENUMS[path[-1]],state="readonly").pack(fill="x")
                 else:ttk.Entry(self.form,textvariable=v).pack(fill="x")
             self.fields[path]=(v,value)
+            if path==primary:
+                self.threshold_slider_path=path
+                self.threshold_slider=ttk.Scale(self.form,orient="horizontal",from_=0,to=1,command=self.slider_changed)
+                self.threshold_slider.pack(fill="x",pady=(3,0));self.sync_slider()
             hint=PARAM_HELP.get(path[-1])
             if hint:ttk.Label(self.form,text=hint,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=(2,2))
             v.trace_add("write",lambda *args:self.parameters_changed())
         self.formcanvas.yview_moveto(0)
+    def sync_slider(self):
+        if self.threshold_slider is None or self.threshold_slider_path not in self.fields:return
+        var,original=self.fields[self.threshold_slider_path]
+        try:v=float(var.get())
+        except (ValueError,TypeError):return
+        if not np.isfinite(v):return
+        normalized=self.assay in ("transwell","colony","scratch","scratch_pair")
+        upper=1. if normalized else max(255.,self.primary_max,v,1.)
+        lower=.001 if self.assay in ("transwell","colony") else 0.
+        self.slider_sync=True
+        try:
+            self.threshold_slider.configure(from_=lower,to=upper)
+            self.threshold_slider.set(min(upper,max(lower,v)))
+        finally:self.slider_sync=False
+    def slider_changed(self,raw):
+        if self.slider_sync or self.threshold_slider_path not in self.fields:return
+        var,original=self.fields[self.threshold_slider_path];v=float(raw)
+        if self.assay in ("transwell","colony","scratch","scratch_pair"):value=f"{v:.4f}"
+        elif isinstance(original,int):value=str(int(round(v)))
+        else:value=f"{v:.2f}"
+        if var.get()!=value:var.set(value)
     def cancel_preview_timer(self):
         if self.preview_timer is not None:
             self.root.after_cancel(self.preview_timer);self.preview_timer=None
@@ -290,7 +317,7 @@ class Workbench:
         try:self.preview(automatic=True)
         except Exception as exc:self.status.set("自动预览失败 · "+str(exc)[:160])
     def parameters_changed(self):
-        self.invalidate_preview()
+        self.sync_slider();self.invalidate_preview()
         if self.view.get()!="原图":
             self.view.set("原图");self.preview_image=None
             if not self.busy:self.safe(self.show_view)
@@ -336,8 +363,9 @@ class Workbench:
         if self.cases:self.tree.selection_set("0")
         else:self.view.set("原图");self.preview_image=None;self.summary_text=None;self.render()
     def selected_changed(self):
-        self.invalidate_preview();self.view.set("原图");self.zoom=1.;self.pan=[0.,0.]
+        self.invalidate_preview();self.view.set("原图");self.zoom=1.;self.pan=[0.,0.];self.preview_image=None;self.primary_max=255.
         if not self.busy:self.safe(self.show_view)
+        else:self.caption.configure(text="视野已切换 · 等待当前计算结束");self.render()
         self.schedule_preview()
     def load(self):
         p=filedialog.askopenfilename(parent=self.root,filetypes=[("任务 JSON","*.json")])
@@ -365,6 +393,7 @@ class Workbench:
         mode=self.view.get()
         if mode=="原图":
             a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
+            self.primary_max=float(np.max(a));self.sync_slider()
             self.preview_image=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
             self.caption.configure(text=f"{Path(c['image']).name} · {a.shape[1]} × {a.shape[0]} · {a.dtype}")
         elif not folder:
@@ -475,9 +504,11 @@ class Workbench:
         checked=self.current_preview_valid()
         msg=("当前视野的预览与参数一致。请确认已检查代表性对照视野的分割、掩膜和警告。"
              if checked else "当前视野没有与最新参数及文件一致的有效预览。建议先预览并检查代表性对照视野。仍要跳过预览直接分析？")
-        if not messagebox.askyesno("确认批量分析",msg+"\n\n将统一参数应用于 "+str(len(d["cases"]))+" 个视野，不按分组自动调参。",parent=self.root):return
+        if not messagebox.askyesno("确认批量分析",msg+"\n\n将统一参数应用于 "+str(len(d["cases"]))+" 个视野，不按分组自动调参。",parent=self.root):
+            self.schedule_preview();return
         p=filedialog.askdirectory(parent=self.root,title="选择分析结果保存位置")
         if p:self.start(d,Path(p)/datetime.now().strftime("analysis_%Y%m%d_%H%M%S_%f"),"batch")
+        else:self.schedule_preview()
     def review(self):
         i=self.selected()
         if self.assay in NO_REVIEW:raise ValueError("该模式须通过修改参数或输入掩膜重新分析")
@@ -577,6 +608,7 @@ class Workbench:
                     else:
                         shutil.rmtree(out,ignore_errors=True)
                         self.status.set("预览失败或参数已变化 · 旧预览不作为当前结果")
+                    if not self.preview_dir and self.view.get()=="原图":self.safe(self.show_view)
                     self.schedule_preview()
                 else:
                     self.status.set(f"完成：成功 {n}，失败 {f} · {out}");self.bind_results(out)
