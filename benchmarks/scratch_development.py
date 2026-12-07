@@ -40,13 +40,13 @@ def evaluate_archive(name,raw,modes=MODES):
                 rows.append(row)
             except Exception as exc:failures.append({"image":src,"error":str(exc)})
     summaries={}
-    for mode in MODES:
+    for mode in modes:
         rr=[r["results"][mode] for r in rows if mode in r["results"]]
         if rr:summaries[mode]={"evaluated":len(rr),"mean_dice":mean(x["dice"] for x in rr),"median_dice":median(x["dice"] for x in rr),
                               "mean_absolute_area_error_pp":mean(abs(x["area_error_pp"]) for x in rr),
                               "near_full_or_empty":sum(x["predicted_fraction"]>.95 or x["predicted_fraction"]<.005 for x in rr)}
         else:summaries[mode]={"evaluated":0}
-    return {"dataset":name,"sha256":hashlib.sha256(raw).hexdigest(),"expected":EXPECTED[name],"summary":summaries,"rows":rows,"failures":failures}
+    return {"dataset":name,"sha256":hashlib.sha256(raw).hexdigest(),"expected":EXPECTED[name],"paired":len(pairs),"summary":summaries,"rows":rows,"failures":failures}
 
 def main():
     datasets=[]
