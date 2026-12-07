@@ -168,7 +168,8 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         if correction is not None:raise ValueError("Colocalization review requires ROI/threshold recalibration, not label painting")
         image=read("image");signal=read("signal")
         config.pop("pixel_size_um",None) # used by explicit specimen context, not segmentation
-        result=colocalization(image,signal,**config)
+        cells=read("cells") if case.get("cells") else None
+        result=colocalization(image,signal,cell_labels=cells,**config)
     elif assay in ("ihc","masson","sirius_red") and plugin is not None:
         from .source_registry import for_job
         from .source_studio import docker_predict,validate_labels
@@ -347,6 +348,9 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         from .channel_display import composite
         merge=composite([image,signal],colors=[(0,1,0),(1,0,0)])
         Image.fromarray(merge).save(out/"marker_merge_overlay.png")
+        if "cell_labels" in result.extra:
+            cell_merge=merge.copy();cell_merge[boundaries(result.extra["cell_labels"])]=[255,255,255]
+            Image.fromarray(cell_merge).save(out/"cell_marker_overlay.png")
         result.effective["merge_display"]="A/main green; B/signal red; display only"
     if assay=="puncta_pair":
         from .channel_display import composite
