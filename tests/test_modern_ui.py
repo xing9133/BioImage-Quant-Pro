@@ -155,3 +155,22 @@ def test_reviewed_iba1_reuse_gui(tmp_path,monkeypatch):
         assert applied[0]["cells"]==str(folder/"review"/"labels.tif")
         assert applied[0]["cell_reuse"]["alignment_confirmed"]
     finally:root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_microglia_candidate_mode_gui():
+    import tkinter as tk
+    from bioimage_quant.modern_ui import Workbench
+    root=tk.Tk()
+    try:
+        app=Workbench(root)
+        app.apply_job({"schema":1,"assay":"microglia","settings":defaults("microglia"),"cases":[]})
+        root.update()
+        var=app.fields[("soma_mode",)][0]
+        assert var.get()=="fixed"
+        var.set("distance_peaks");root.update()
+        assert app.config()["settings"]["soma_mode"]=="distance_peaks"
+        var.set("adaptive_peaks");root.update()
+        assert app.config()["settings"]["soma_mode"]=="adaptive_peaks"
+    finally:
+        app.tmp.cleanup();root.destroy()
