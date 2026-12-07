@@ -105,17 +105,25 @@ def box_metrics(mask,scales=(2,4,8,16,32,64)):
     lac=[r["lacunarity"] for r in rows if r["lacunarity"] is not None]
     return slope,float(np.mean(lac)) if lac else None,rows
 
-def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,seed_distance=12,sholl_step_px=5,sholl_max_px=50,pixel_size_um=None,roi=None,exclude=None,soma_labels=None,corrected_labels=None,*,candidate_labels=None,reference_soma=None):
+def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,seed_distance=12,sholl_step_px=5,sholl_max_px=50,pixel_size_um=None,roi=None,exclude=None,soma_labels=None,corrected_labels=None,soma_mode="fixed",*,candidate_labels=None,reference_soma=None):
     signal=_plane(signal);t=_threshold(threshold,signal)
     p=Parameters(min_area=min_area,seed_distance=seed_distance,pixel_size_um=pixel_size_um)
     if type(soma_radius) is not int or not 1<=soma_radius<=100:raise ValueError("soma radius must be 1–100 px")
     if type(sholl_step_px) is not int or type(sholl_max_px) is not int or not 1<=sholl_step_px<=sholl_max_px<=500 or sholl_max_px//sholl_step_px>100:raise ValueError("Invalid Sholl radii")
     region,roi=_region(signal.shape,roi,exclude)
     fg=(signal>=t)&region
+    from .soma_adaptive import MODES,soma_candidates
+    if soma_mode not in MODES:raise ValueError("Invalid soma mode")
+    seed_info={"mode":soma_mode,"effective_foreground_threshold_raw":t}
+    if soma_labels is not None and soma_mode!="fixed":raise ValueError("External soma labels require fixed mode")
     if soma_labels is not None:
         seeds=checked_labels(soma_labels,region)
         if np.any((seeds>0)&~fg):raise ValueError("Soma seeds must be within IBA1 foreground")
         source="external soma labels"
+    elif soma_mode!="fixed":
+        st=_threshold(soma_threshold,signal) if soma_threshold is not None else None
+        fg,seeds,seed_info=soma_candidates(signal,region,fg,t,soma_radius,seed_distance,soma_mode,st)
+        source=soma_mode+" soma candidates"
     else:
         st=_threshold(soma_threshold if soma_threshold is not None else threshold,signal)
         dist=ndi.distance_transform_edt(np.pad(fg,1))[1:-1,1:-1]
@@ -204,4 +212,4 @@ def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,se
     for r in range(sholl_step_px,sholl_max_px+1,sholl_step_px):
         vals=[q["intersections"] for q in sholl_rows if q["radius_px"]==r and q["cell_label"] in ids and q["valid"]]
         curve.append({"radius_px":r,"radius_um":r*pixel_size_um if pixel_size_um is not None else None,"valid_cells":len(vals),"mean_intersections":float(np.mean(vals)) if vals else None})
-    return AssayOutput(labels,objects,m,{"threshold_raw":t,"soma_threshold_raw":soma_threshold if soma_labels is None else None,"soma_seed_source":source,"soma_radius_px":soma_radius,"min_area":min_area,"seed_distance":seed_distance,"sholl_step_px":sholl_step_px,"sholl_max_px":sholl_max_px,"pixel_size_um":pixel_size_um,"roi":list(roi),"graph_definition":"8-neighbor without orthogonal diagonal shortcuts; junction clusters; full-cell skeleton"},["2D morphology candidates, not a direct activation-state classification.","Soma seeds and touching cells require review; full-cell skeleton may include soma medial axes.","Sholl counts distinct geometric edge/circle crossings; valid radius excludes outside ROI. Box metrics are finite-scale grid estimates, not FracLac-equivalent."],{"roi":region,"soma_labels":soma_map,"skeleton_labels":skel_map,"branches":branches,"sholl":sholl_rows,"sholl_curve":curve,"box_metrics":box_rows})
+    return AssayOutput(labels,objects,m,{"threshold_raw":t,"soma_detection":seed_info,"soma_threshold_raw":soma_threshold if soma_labels is None else None,"soma_seed_source":source,"soma_radius_px":soma_radius,"min_area":min_area,"seed_distance":seed_distance,"sholl_step_px":sholl_step_px,"sholl_max_px":sholl_max_px,"pixel_size_um":pixel_size_um,"roi":list(roi),"graph_definition":"8-neighbor without orthogonal diagonal shortcuts; junction clusters; full-cell skeleton"},["2D morphology candidates, not a direct activation-state classification.","Soma seeds and touching cells require review; full-cell skeleton may include soma medial axes.","Sholl counts distinct geometric edge/circle crossings; valid radius excludes outside ROI. Box metrics are finite-scale grid estimates, not FracLac-equivalent."],{"roi":region,"soma_labels":soma_map,"skeleton_labels":skel_map,"branches":branches,"sholl":sholl_rows,"sholl_curve":curve,"box_metrics":box_rows})
