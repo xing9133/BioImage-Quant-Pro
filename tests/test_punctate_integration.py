@@ -45,3 +45,23 @@ def test_tandem_review_two_channels_and_recompute(tmp_path):
     assert records[0]["metrics"]["red_only_to_double_positive_ratio"] is None
     assert records[0]["effective"]["green_label_source"]=="reviewed correction"
     assert "green_labels" in columns("tandem",job["settings"])[1]
+
+def test_tandem_identity_error_even_when_class_totals_match():
+    from bioimage_quant.tandem import tandem
+    from bioimage_quant.tandem_validation import tandem_class_scores
+    red=np.zeros((40,40),np.uint16)
+    green=np.zeros_like(red)
+    red[8:12,8:12]=1000;red[24:28,24:28]=1000
+    green[8:12,8:12]=1000
+    truth=tandem(red,green,500,500)
+    alternate=np.zeros(red.shape,np.int32);alternate[24:28,24:28]=1
+    pred=tandem(red,green,500,500,corrected_green_labels=alternate)
+    out=tandem_class_scores(truth,pred)
+    assert out["metrics"]["red_object_f1"]==1
+    assert out["metrics"]["absolute_red_only_count_error"]==0
+    assert out["metrics"]["absolute_double_positive_count_error"]==0
+    assert out["metrics"]["red_only_class_f1"]==0
+    assert out["metrics"]["double_positive_class_f1"]==0
+    assert out["confusion"]["red_only"]["double_positive"]==1
+    assert out["confusion"]["double_positive"]["red_only"]==1
+    assert out["metrics"]["ambiguous_class_f1"] is None
