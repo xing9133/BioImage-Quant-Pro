@@ -9,6 +9,9 @@ from .source_histology import HISTO_ASSAYS
 SOURCE_ASSAYS=("transwell","colony",*PLANE_ASSAYS,*HISTO_ASSAYS)
 SPECIAL_ASSAYS=(*PLANE_ASSAYS,*HISTO_ASSAYS)
 def source_contract(assay):
+    if assay=="bodipy":
+        from .source_neuro import PUNCTA_CONTRACT,MITO_EXAMPLE
+        return PUNCTA_CONTRACT+" Specifically segment BODIPY neutral lipid droplet candidates; preserve distinct touching droplet instances and native intensities.",MITO_EXAMPLE
     if assay in ("neurite","puncta"):
         from .source_neuro import NEURITE_CONTRACT,PUNCTA_CONTRACT,MITO_EXAMPLE
         return (NEURITE_CONTRACT if assay=="neurite" else PUNCTA_CONTRACT),MITO_EXAMPLE
