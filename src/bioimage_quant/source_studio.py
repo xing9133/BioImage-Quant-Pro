@@ -131,7 +131,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_filter
         nuclear=job["assay"] in PLANE_ASSAYS
         mito=job["assay"] in ("mitochondria","neurite")
-        puncta=job["assay"]=="puncta"
+        puncta=job["assay"] in ("puncta","bodipy")
         micro=job["assay"]=="microglia"
         from .source_histology import HISTO_ASSAYS,histo_run,histo_filter,reference_tissue,histo_scores,histo_keys
         histo=job["assay"] in HISTO_ASSAYS
@@ -200,7 +200,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
     if job["assay"] in ("mitochondria","neurite"):
         from .source_mito import TOPOLOGY_METRICS
         keys+=TOPOLOGY_METRICS
-    if job["assay"]=="puncta":
+    if job["assay"] in ("puncta","bodipy"):
         from .source_neuro import PUNCTA_METRICS
         keys+=PUNCTA_METRICS
     if job["assay"] in HISTO_ASSAYS:keys+=histo_keys(job["assay"])
@@ -211,7 +211,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
 
 def studio_fingerprint():
     root=Path(__file__).parent
-    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py","source_mito.py","organelle.py","microglia.py","source_histology.py","histology.py","tissue_extra.py","source_microglia.py","source_neuro.py","neuro_extra.py","pair_sources.py","pair_validation.py")}}
+    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py","source_mito.py","organelle.py","microglia.py","source_histology.py","histology.py","tissue_extra.py","source_microglia.py","source_neuro.py","neuro_extra.py","pair_sources.py","pair_validation.py","lipid.py","tandem.py","punctate_adaptive.py")}}
 
 def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_predict):
     if len(job["cases"])>MAX_FIELDS:raise ValueError("Source trial limited to 30 fields")
