@@ -152,6 +152,7 @@ class Workbench:
         box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","双图对照","二值掩膜","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.safe(self.show_view))
         self.button(tools,"ROI",self.set_roi).pack(side="right",padx=3)
         self.button(tools,"局部预览",self.local_preview).pack(side="right",padx=3)
+        self.button(tools,"多通道",self.open_channel_inspector).pack(side="right",padx=3)
         ttk.Button(tools,text="适应窗口",command=self.fit).pack(side="right",padx=3)
         ttk.Button(tools,text="＋",width=3,command=lambda:self.change_zoom(1.25)).pack(side="right")
         ttk.Button(tools,text="−",width=3,command=lambda:self.change_zoom(.8)).pack(side="right")
@@ -579,6 +580,34 @@ class Workbench:
             self.local_base_signature=original
             self.start(d,out,"local_preview")
         open_roi(self.root,image,c.get("roi",s.get("roi")),apply)
+    def open_channel_inspector(self):
+        d=self.selected_job()
+        if not d:raise ValueError("请选择多通道样本")
+        from .channel_preview import descriptors,inspect
+        descriptors(d)
+        self.cancel_preview_timer();self.busy=True;self.running_kind="channel_inspector"
+        self.channel_inspector_signature=self.current_preview_signature()
+        self.status.set("正在读取多通道原始图像及有效ROI直方图…")
+        for b in self.work_buttons:b.state(["disabled"])
+        def worker():
+            try:self.events.put(("channel_inspector",inspect(d)))
+            except Exception as exc:self.events.put(("error",str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
+    def show_channel_inspector(self,data):
+        from .channel_preview_ui import open_inspector
+        sig=self.channel_inspector_signature
+        def apply(channel,t):
+            if self.busy or self.current_preview_signature()!=sig:raise ValueError("任务已变化，请重新打开多通道预览")
+            for src in data["channels"]:
+                h=hashlib.sha256()
+                with Path(src["path"]).open("rb") as f:
+                    for chunk in iter(lambda:f.read(1024*1024),b""):h.update(chunk)
+                if h.hexdigest()!=src["sha256"]:raise ValueError("通道原图已变化，请重新打开预览")
+            path=channel["threshold_path"];var,original=self.fields[path]
+            if isinstance(original,int) and t!=int(t):raise ValueError("此参数需要整数原始强度")
+            var.set(str(int(t)) if isinstance(original,int) else str(t))
+            self.cancel_preview_timer();self.safe(self.preview)
+        return open_inspector(self.root,data,apply)
     def open_histogram(self):
         d=self.selected_job();path=self.threshold_slider_path
         if not d or path is None:raise ValueError("请选择有主阈值的图像")
@@ -706,6 +735,11 @@ class Workbench:
                         shutil.rmtree(self.pending_preview_output,ignore_errors=True)
                         self.schedule_preview()
                     else:messagebox.showerror("分析失败",explain_error(value)+"\n\n技术信息："+value,parent=self.root)
+                    continue
+                if kind=="channel_inspector":
+                    if self.current_preview_signature()==self.channel_inspector_signature:
+                        self.status.set("多通道显示就绪 · 伪彩色不改变定量");self.show_channel_inspector(value)
+                    else:self.status.set("任务已变化，多通道预览已丢弃")
                     continue
                 if kind=="histogram":
                     if self.current_preview_signature()==self.histogram_signature:
