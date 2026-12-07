@@ -1,0 +1,25 @@
+name: AI 10.8 soma development comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/iba1-soma-development.yml'
+      - 'benchmarks/iba1_soma_development.py'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e . roifile
+      - run: python benchmarks/iba1_soma_development.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iba1-soma-development-report
+          path: iba1_soma_development_report.json
