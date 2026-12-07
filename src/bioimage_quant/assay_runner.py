@@ -331,6 +331,13 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         result.warnings.append("Human-corrected labels override automatic segmentation filters; raw channel measurements recomputed.")
     from .specimen_context import add_context
     add_context(result,case,assay,settings)
+    if assay in ("bodipy","filipin","mitochondria","puncta","transwell","colony","microglia","abeta"):
+        eligible=result.extra.get("roi")
+        if isinstance(eligible,np.ndarray) and eligible.any():
+            fraction=float(np.count_nonzero((result.labels>0)&eligible.astype(bool))/np.count_nonzero(eligible))
+            flag="empty" if fraction==0 else "near_full" if fraction>=.95 else "inspect_overlay"
+            result.effective["segmentation_qc"]={"foreground_fraction":fraction,"flag":flag,"near_full_threshold":.95,"automatic_acceptance":False}
+            if flag!="inspect_overlay":result.warnings.append("QC: "+flag+" candidate mask; inspect native bit depth, stain, thresholds, ROI and controls before interpreting. This warning does not establish biological absence or failure.")
     if reuse is not None:
         if source.get("cells",{}).get("sha256")!=reuse["labels_sha256"]:raise ValueError("Reused labels changed during analysis")
         for key,locked in reuse["signals"].items():
