@@ -151,6 +151,7 @@ class Workbench:
         self.view=tk.StringVar(value="原图")
         box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","双图对照","二值掩膜","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.safe(self.show_view))
         self.button(tools,"ROI",self.set_roi).pack(side="right",padx=3)
+        self.button(tools,"局部预览",self.local_preview).pack(side="right",padx=3)
         ttk.Button(tools,text="适应窗口",command=self.fit).pack(side="right",padx=3)
         ttk.Button(tools,text="＋",width=3,command=lambda:self.change_zoom(1.25)).pack(side="right")
         ttk.Button(tools,text="−",width=3,command=lambda:self.change_zoom(.8)).pack(side="right")
@@ -181,6 +182,7 @@ class Workbench:
         self.formcanvas.bind("<Leave>",lambda e:self.formcanvas.unbind_all("<MouseWheel>"))
         preview_controls=ttk.Frame(params,style="Card.TFrame");preview_controls.grid(row=3,column=0,sticky="ew",pady=(6,3))
         self.button(preview_controls,"智能推荐并预览",self.recommend_parameters,True).pack(fill="x",pady=(0,3))
+        self.button(preview_controls,"强度直方图 / 阈值",self.open_histogram).pack(fill="x",pady=(0,3))
         ttk.Checkbutton(preview_controls,text="自动预览（调参后更新）",variable=self.auto_preview,command=self.toggle_auto_preview).pack(anchor="w")
         ttk.Label(preview_controls,text="F5 手动预览 · 原始分辨率计算",style="Muted.TLabel").pack(anchor="w")
         self.button(preview_controls,"恢复默认参数",self.reset).pack(fill="x",pady=(4,0))
@@ -394,7 +396,9 @@ class Workbench:
     def load_result(self):
         path=filedialog.askdirectory(parent=self.root,title="选择含 job.json 的分析目录")
         if path:
-            folder=Path(path);self.apply_job(json.loads((folder/"job.json").read_text(encoding="utf-8")));self.bind_results(folder)
+            folder=Path(path)
+            if (folder/"preview_log.json").exists():raise ValueError("临时预览不能载入为正式结果")
+            self.apply_job(json.loads((folder/"job.json").read_text(encoding="utf-8")));self.bind_results(folder)
     def bind_results(self,folder):
         self.result_dir=folder;self.output_map={i:folder/f"case_{i+1:05d}" for i in range(len(self.cases)) if (folder/f"case_{i+1:05d}"/"manifest.json").is_file()}
         self.refresh()
@@ -547,6 +551,86 @@ class Workbench:
         d=json.loads((self.result_dir/"job.json").read_text(encoding="utf-8"))
         p=filedialog.askdirectory(parent=self.root,title="选择复核汇总保存位置")
         if p:self.start(d,Path(p)/datetime.now().strftime("reviewed_%Y%m%d_%H%M%S_%f"),"reviewed",self.result_dir)
+    def local_preview(self):
+        d=self.selected_job()
+        if not d:raise ValueError("请选择样本")
+        if self.assay not in ("transwell","colony","bodipy","mitochondria","puncta","microglia"):
+            raise ValueError("局部预览暂支持单通道分割及结晶紫实验")
+        s=d["settings"];c=d["cases"][0]
+        if any(s.get(k) is not None for k in ("source_plugin","pair_sources")) or any(c.get(k) for k in ("cells","soma","cell_reuse")) or s.get("plated_cells") is not None:
+            raise ValueError("注册算法、外部细胞标签及全孔接种效率需使用正式ROI预览")
+        a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
+        image=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
+        original=self.current_preview_signature();idx=self.selected()
+        from .roi_ui import open_roi
+        def apply(box):
+            if not box:raise ValueError("请框选局部区域")
+            if self.busy or self.current_preview_signature()!=original:raise ValueError("当前任务已变化")
+            current=c.get("roi",s.get("roi"))
+            if current:
+                box=[max(box[0],current[0]),max(box[1],current[1]),min(box[2],current[2]),min(box[3],current[3])]
+                if box[0]>=box[2] or box[1]>=box[3]:raise ValueError("局部区域与正式ROI无交集")
+            c["roi"]=box
+            d.pop("initial_parameter_suggestion",None)
+            self.auto_preview.set(False);self.cancel_preview_timer()
+            out=Path(self.tmp.name)/datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            self.pending_preview_index=idx;self.pending_preview_output=out
+            self.local_base_signature=original
+            self.start(d,out,"local_preview")
+        open_roi(self.root,image,c.get("roi",s.get("roi")),apply)
+    def open_histogram(self):
+        d=self.selected_job();path=self.threshold_slider_path
+        if not d or path is None:raise ValueError("请选择有主阈值的图像")
+        from .preview_histogram import histogram
+        # Worker owns disk I/O and histogram; Tk updates stay on main thread.
+        self.cancel_preview_timer();self.busy=True;self.running_kind="histogram"
+        self.histogram_signature=self.current_preview_signature()
+        self.status.set("正在计算原始强度直方图…")
+        for b in self.work_buttons:b.state(["disabled"])
+        def worker():
+            try:self.events.put(("histogram",(histogram(d,path),path)))
+            except Exception as exc:self.events.put(("error",str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
+    def show_histogram(self,data,path):
+        if path not in self.fields:return
+        var,original=self.fields[path]
+        win=tk.Toplevel(self.root);win.title("原始强度直方图 · 阈值");win.geometry("640x390");win.transient(self.root);win.grab_set()
+        ttk.Label(win,text="有效ROI像素："+str(data["pixels"])+" · "+data["unit"],padding=10).pack(anchor="w")
+        canvas=tk.Canvas(win,bg="#182431",highlightthickness=0,height=230);canvas.pack(fill="both",expand=True,padx=12)
+        text=tk.StringVar();ttk.Label(win,textvariable=text,padding=8).pack(anchor="w")
+        counts=np.asarray(data["counts"]);edges=data["edges"];lo,hi=edges[0],edges[-1]
+        value=tk.StringVar(value=str(var.get()))
+        def draw(*args):
+            w=max(90,canvas.winfo_width());h=max(90,canvas.winfo_height());left=40;right=w-20;bottom=h-30;top=15
+            canvas.delete("all");scaled=np.log1p(counts);peak=max(1.,float(scaled.max()))
+            for i,n in enumerate(scaled):
+                x=left+(right-left)*i/len(counts);xx=left+(right-left)*(i+1)/len(counts)
+                canvas.create_rectangle(x,bottom-n/peak*(bottom-top),xx,bottom,fill="#6ba7b5",outline="")
+            canvas.create_text(left,bottom+14,text=f"{lo:g}",fill="white",anchor="w")
+            canvas.create_text(right,bottom+14,text=f"{hi:g}",fill="white",anchor="e")
+            try:t=float(value.get())
+            except ValueError:return
+            if np.isfinite(t) and lo<=t<=hi:
+                x=left+(right-left)*(t-lo)/(hi-lo);canvas.create_line(x,top,x,bottom,fill="#f5ba6b",width=2)
+            text.set("范围 "+str(data["minimum"])+" – "+str(data["maximum"])+"；纵轴 log(1+像素数)")
+        def choose(event):
+            t=lo+(hi-lo)*max(0,min(1,(event.x-40)/max(1,canvas.winfo_width()-60)))
+            if data["unit"]=="purple_score":t=max(.001,t)
+            else:t=max(1,t)
+            value.set(str(int(round(t))) if isinstance(original,int) else f"{t:.4f}")
+        def apply():
+            if self.current_preview_signature()!=self.histogram_signature:raise ValueError("任务已变化")
+            v=parse_value(value.get(),original,path)
+            if not np.isfinite(v) or v<=0 or (data["unit"]=="purple_score" and v>1):raise ValueError("无效阈值")
+            var.set(value.get());win.destroy();self.safe(self.preview)
+        row=ttk.Frame(win,padding=10);row.pack(fill="x")
+        ttk.Label(row,text="阈值").pack(side="left");ttk.Entry(row,textvariable=value,width=16).pack(side="left",padx=6)
+        def confirmed():
+            try:apply()
+            except Exception as exc:messagebox.showerror("阈值",str(exc),parent=win)
+        ttk.Button(row,text="应用并预览",command=confirmed).pack(side="right")
+        canvas.bind("<Configure>",draw);canvas.bind("<Button-1>",choose);canvas.bind("<B1-Motion>",choose)
+        value.trace_add("write",draw);draw()
     def set_roi(self):
         i=self.selected()
         if i is None:raise ValueError("请选择样本")
@@ -621,6 +705,11 @@ class Workbench:
                         self.schedule_preview()
                     else:messagebox.showerror("分析失败",explain_error(value)+"\n\n技术信息："+value,parent=self.root)
                     continue
+                if kind=="histogram":
+                    if self.current_preview_signature()==self.histogram_signature:
+                        self.status.set("直方图已就绪 · 点击或拖动阈值线");self.show_histogram(*value)
+                    else:self.status.set("任务已变化，直方图已丢弃")
+                    continue
                 if kind=="recommendation":
                     if self.current_preview_signature()!=self.recommendation_signature:
                         self.status.set("参数或视野已变化，已丢弃旧建议");self.schedule_preview();continue
@@ -628,16 +717,17 @@ class Workbench:
                     self.status.set("初始建议已应用 · "+", ".join(x["parameter"]+"="+str(x["suggested"]) for x in value["suggestions"]))
                     self.safe(self.preview);continue
                 typ,out,n,f=value;self.progress.set(100)
-                if typ=="preview":
+                if typ in ("preview","local_preview"):
+                    local=typ=="local_preview"
                     old=self.last_preview_output;self.last_preview_output=None
                     if old and old!=out:shutil.rmtree(old,ignore_errors=True)
-                    if n and not f and self.selected()==self.pending_preview_index and self.current_preview_signature()==self.running_preview_signature:
-                        self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.preview_signature=self.running_preview_signature;self.last_preview_output=out
+                    if n and not f and self.selected()==self.pending_preview_index and self.current_preview_signature()==(self.local_base_signature if local else self.running_preview_signature):
+                        self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.preview_signature=None if local else self.running_preview_signature;self.last_preview_output=out
                         self.view.set("双图对照");self.safe(self.show_view)
                         m=json.loads((self.preview_dir/"manifest.json").read_text(encoding="utf-8"));metrics=m["metrics"]
                         info=" · ".join(f"{k}={metrics[k]}" for k in ("object_count","candidate_cell_count","droplet_candidate_count","red_only_count","double_positive_count") if k in metrics)
                         qc=m.get("effective",{}).get("segmentation_qc",{}).get("flag")
-                        self.status.set("预览完成 · "+(info+" · " if info else "")+("QC: "+qc+" · " if qc in ("empty","near_full") else "")+"检查叠加或掩膜，满意后运行批量分析")
+                        self.status.set(("局部预览 · 仅局部诊断，正式ROI未改变 · " if local else "预览完成 · ")+(info+" · " if info else "")+("QC: "+qc+" · " if qc in ("empty","near_full") else "")+"检查叠加或掩膜，满意后运行批量分析")
                     else:
                         shutil.rmtree(out,ignore_errors=True)
                         self.status.set("预览失败或参数已变化 · 旧预览不作为当前结果")
