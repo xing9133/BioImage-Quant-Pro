@@ -17,3 +17,20 @@ def test_source_advisor_mock(monkeypatch):
     assert a.suggest_source("weak stain",consent=True)["source"]==EXAMPLE
     with pytest.raises(ValueError):a.suggest_source("weak stain")
     with pytest.raises(ValueError):a.parse_source_answer(json.dumps({"source":"print(1)","reason":"invalid"}))
+
+
+def test_revision_prompt(monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from bioimage_quant.source_loop import summary
+    monkeypatch.setattr(a.codex_bridge,"status",lambda:"chatgpt")
+    monkeypatch.setattr(a.codex_bridge,"executable",lambda:"codex")
+    score={"metrics":{"dice":.5,"object_f1":.4,"absolute_count_error":3},"fields":[{"replicate":"PRIVATE","fn":3}],"independent_repeats":1}
+    feedback={"baseline":summary(score),"best":summary(score),"last_failure":None}
+    def run(args,**kw):
+        assert "PRIVATE" not in kw["input"]
+        assert "Calibration diagnostics" in kw["input"] and kw["timeout"]==23
+        Path(args[args.index("--output-last-message")+1]).write_text(json.dumps({"source":EXAMPLE,"reason":"mock"}))
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(a.subprocess,"run",run)
+    assert a.suggest_source("weak stain",consent=True,previous=EXAMPLE,feedback=feedback,timeout=23)["source"]==EXAMPLE

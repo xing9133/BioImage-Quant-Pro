@@ -62,3 +62,27 @@ with tempfile.TemporaryDirectory() as tmp:
     report={"data":"SYNTHETIC ONLY","container_image_id":image,"source_sha256":ev["source_sha256"],"calibration_baseline":c["baseline"]["metrics"],"calibration_candidate":c["candidate"]["metrics"],"holdout_baseline":ev["baseline"]["metrics"],"holdout_candidate":ev["candidate"]["metrics"],"status":"engineering_e2e_pass"}
     Path("source-synthetic-e2e.json").write_text(json.dumps(report,indent=2))
     print(json.dumps(report))
+
+
+# Actual containers for both rounds, deterministic mocked Codex response.
+from bioimage_quant.source_loop import run_loop
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp);cases=[];lines=["group,replicate,field,partition,mask"]
+    for i,(x,part) in enumerate(((3,"calibration"),(9,"test"))):
+        img=np.full((40,40,3),235,np.uint8);img[5:10,x:x+5]=[130,80,135]
+        mask=np.zeros((40,40),np.uint16);mask[5:10,x:x+5]=1
+        p=root/f"img{i}.png";q=root/f"mask{i}.tif";Image.fromarray(img).save(p);tifffile.imwrite(q,mask)
+        cases.append({"group":"SYNTHETIC","replicate":f"r{i}","field":"1","image":str(p)})
+        lines.append(f"SYNTHETIC,r{i},1,{part},{q.name}")
+    csv=root/"split.csv";csv.write_text("\n".join(lines))
+    job={"schema":1,"assay":"transwell","settings":{"parameters":{"threshold":.3,"min_area":5}},"cases":cases}
+    def revision(source,feedback,timeout):
+        assert feedback["best"]["error_totals"]["fn"]==1
+        return {"source":EXAMPLE,"reason":"MOCK response, not real Codex"}
+    trial=root/"loop";r=run_loop(job,csv,EXAMPLE.replace(".15",".8"),trial,image,rounds=2,consent=True,revise=revision)
+    assert r["status"]=="locked_not_tested" and r["selected_round"]==2 and r["remote_calls"]==1
+    assert not (trial/"holdout_diagnostics").exists()
+    ev=test_source(trial)
+    assert ev["candidate"]["metrics"]["object_f1"]==1
+    result={"data":"SYNTHETIC ONLY","advisor":"MOCK","containers":"REAL","history":r["history"],"holdout":ev["candidate"]["metrics"]}
+    print("SOURCE_LOOP_E2E_PASS",json.dumps(result))

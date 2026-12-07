@@ -7,6 +7,7 @@ on:
       - 'src/bioimage_quant/adaptive_ui.py'
       - 'src/bioimage_quant/source_studio_ui.py'
       - 'src/bioimage_quant/source_studio.py'
+      - 'src/bioimage_quant/source_loop.py'
       - 'src/bioimage_quant/source_advisor.py'
       - 'src/bioimage_quant/adaptive.py'
       - 'src/bioimage_quant/recipe_registry.py'

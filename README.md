@@ -111,3 +111,5 @@ V0.9.8 also adds GUI Algorithm Studio: Codex source suggestion (explicit consent
 Source trial now exports per-field candidate label TIFF, overlay, independent-reference error maps/object flags and source hashes, separate calibration and holdout folders. Actual Docker synthetic end-to-end CI added; no new real-image accuracy claim.
 
 V0.9.9: opt-in bounded source iteration (initial candidate plus up to two Codex revisions), aggregate calibration-only feedback, baseline non-degradation gate, separate holdout, cooperative stop. No automatic production activation or packaging. Actual account inference untested.
+
+Automatic source iteration GUI with explicit consent, progress and cooperative stop. Real-container synthetic two-round smoke uses mocked advisor, not live Codex. Packaging remains disabled on pushes.

@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from .source_studio import EXAMPLE,create_workspace,calibrate_source,test_source
 from .source_advisor import suggest_source,source_prompt
+from .source_loop import run_loop
 
 def open_source_studio(parent,job):
     if job["assay"] not in ("transwell","colony"):raise ValueError("源码试验仅支持Transwell和克隆形成")
@@ -19,7 +20,7 @@ def open_source_studio(parent,job):
     image=tk.StringVar();row=ttk.Frame(win,padding=12);row.pack(fill="x")
     ttk.Label(row,text="本地可信镜像 ID (sha256:...)").pack(side="left");ttk.Entry(row,textvariable=image).pack(side="left",fill="x",expand=True,padx=5)
     status=tk.StringVar(value="源码尚未验证，示例不是新AI算法。");ttk.Label(win,textvariable=status,wraplength=930,padding=10).pack(fill="x")
-    q=queue.Queue();state={"busy":False,"reason":""}
+    q=queue.Queue();state={"busy":False,"reason":"","cancel":threading.Event()}
     def work(fn,kind):
         if state["busy"]:return
         state["busy"]=True;status.set("执行："+kind)
@@ -62,6 +63,16 @@ def open_source_studio(parent,job):
         if not messagebox.askyesno("执行候选源码","仅在你信任的隔离环境、可信本地镜像中运行已审阅代码。当前阶段最多30个视野、单图4M像素。继续？",parent=win):return
         out=Path(dest)/datetime.now().strftime("source_trial_%Y%m%d_%H%M%S_%f");ident=image.get().strip()
         work(lambda:(calibrate_source(job,ref,folder,out,ident),str(out)),"源码校准")
+    def iterate():
+        if state["busy"]:return
+        ref=filedialog.askopenfilename(parent=win,title="校准/独立测试参考CSV",filetypes=[("CSV","*.csv")])
+        if not ref:return
+        dest=filedialog.askdirectory(parent=win,title="选择迭代输出父目录")
+        if not dest:return
+        if not messagebox.askyesno("高级自动源码迭代","执行编辑区初始源码，最多请求Codex两次修订。仅发送候选源码、问题说明及校准集汇总误差；不自动发送图像。确认源码和描述可外发。后续AI源码未经逐轮人工审阅，将在可信Docker环境运行；不是绝对安全。仅在隔离测试电脑启用。可能消耗订阅额度。继续？",parent=win):return
+        s=editor.get("1.0","end-1c");desc=problem.get("1.0","end").strip();ident=image.get().strip()
+        out=Path(dest)/datetime.now().strftime("source_loop_%Y%m%d_%H%M%S_%f");state["cancel"].clear()
+        work(lambda:(run_loop(job,ref,s,out,ident,desc,rounds=3,consent=True,cancel=state["cancel"],progress=lambda m:q.put(("进度",m,None))),str(out)),"自动源码迭代")
     def holdout():
         if state["busy"]:return
         path=filedialog.askdirectory(parent=win,title="选择锁定的源码试验目录")
@@ -74,12 +85,22 @@ def open_source_studio(parent,job):
     buttons=ttk.Frame(win,padding=10);buttons.pack(fill="x")
     for title,fn in (("Codex生成候选",ask),("导出提示词",export_prompt),("导入源码",import_source),("保存候选工作区",save),("容器校准",calibration),("独立测试",holdout)):
         ttk.Button(buttons,text=title,command=lambda fn=fn:safe(fn)).pack(side="left",padx=3)
+    more=ttk.Frame(win,padding=(10,0,10,8));more.pack(fill="x")
+    ttk.Button(more,text="自动源码迭代（最多3候选）",command=lambda:safe(iterate)).pack(side="left",padx=3)
+    ttk.Button(more,text="停止后续迭代",command=lambda:state["cancel"].set()).pack(side="left",padx=3)
     def poll():
         try:
-            kind,r,err=q.get_nowait();state["busy"]=False
+            kind,r,err=q.get_nowait()
+            if kind=="进度":status.set(r);win.after(100,poll);return
+            state["busy"]=False
             if err:status.set("失败："+err)
             elif kind=="Codex源码建议":
                 editor.delete("1.0","end");editor.insert("1.0",r["source"]);state["reason"]=r["reason"];status.set("待审查候选："+r["reason"])
+            elif kind=="自动源码迭代":
+                m,out=r;status.set("迭代结束：%s；Codex调用 %d 次；%s"%(m["status"],m["remote_calls"],out))
+                if m["status"]=="locked_not_tested":
+                    editor.delete("1.0","end");editor.insert("1.0",(Path(out)/"candidate.py").read_text(encoding="utf-8"))
+                    state["reason"]="Locked candidate; independent test and review required"
             else:
                 m,out=r;status.set("F1 基线 %.3f → 候选 %.3f；%s；%s"%(m["baseline"]["metrics"]["object_f1"],m["candidate"]["metrics"]["object_f1"],m["status"],out))
         except queue.Empty:pass
