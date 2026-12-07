@@ -12,7 +12,12 @@ def calibration_panel(entries,score,diagnostics,destination):
     import json
     meta=json.loads((folder/"source.json").read_text(encoding="utf-8"))
     if meta["image_sha256"]!=ent["image_sha256"] or meta["reference_sha256"]!=ent["mask_sha256"]:raise ValueError("Diagnostic provenance mismatch")
-    rgb,sha=load_rgb_local(ent["case"]["image"])
+    if meta.get("input_kind")=="nuclear":
+        from .source_nuclear import native_plane
+        from .assay_runner import visualize
+        import numpy as np
+        raw,sha=native_plane(ent["case"]);rgb=visualize(raw,np.zeros(raw.shape,np.int32))
+    else:rgb,sha=load_rgb_local(ent["case"]["image"])
     if sha!=ent["image_sha256"]:raise ValueError("Calibration image changed")
     ims=[Image.fromarray(rgb)]
     for name in ("candidate_overlay.png","error_map.png"):

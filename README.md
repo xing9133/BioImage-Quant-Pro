@@ -123,3 +123,5 @@ Source Studio registration/export/rollback buttons and explicit GUI custom-sourc
 Optional automatic visual feedback: after explicit opt-in, send a locally generated raw/overlay/error panel for the worst scored calibration field only. No holdout transmission. Custom HTTPS OpenAI-compatible Base URL for source advisor with explicit destination consent, no redirect/key persistence. User budget unchanged.
 
 V0.9.11: local human-correction feedback library (calibration only), verified mask/ROI/source provenance, combined reference CSV with separately annotated independent test rows. Visual feedback opt-in and custom HTTPS source API. No new package.
+
+V0.9.12 nuclear source optimization for EdU, IF, TUNEL and multi-marker IF: native 8/16-bit DAPI plane, isolated candidate labels, nucleus-only reference validation, host marker quantification unchanged. Rebuild Docker worker (protocol v2); older images fail closed. No new biological accuracy claim or package.

@@ -10,7 +10,9 @@ from .core import Parameters
 from .workspace import digest,write_json,now
 from . import __version__
 
-def fixed_settings(settings):
+def fixed_settings(settings,assay=None):
+    from .source_nuclear import NUCLEAR_ASSAYS
+    if assay in NUCLEAR_ASSAYS:return {k:v for k,v in settings.items() if k not in ("roi","source_plugin")}
     p=Parameters(**settings.get("parameters",{}))
     return {"min_area":p.min_area,"pixel_size_um":p.pixel_size_um,
             **{k:settings.get(k) for k in ("max_area","min_circularity","max_circularity")}}
@@ -28,10 +30,11 @@ def register_source(trial,registry,name,reviewer,confirmed=False):
     if not nondegrading(ev["candidate"],ev["baseline"]) or rank(ev["candidate"])<=rank(ev["baseline"]):raise ValueError("Independent test must show improvement with no degradation of the three metrics")
     if not nondegrading(lock["candidate"],lock["baseline"]):raise ValueError("Calibration did not meet non-degradation gate")
     job=lock["job"]
-    if job["assay"] not in ("transwell","colony") or not IMAGE_ID.fullmatch(lock["image_id"]):raise ValueError("Invalid assay/image")
+    from .source_nuclear import SOURCE_ASSAYS
+    if job["assay"] not in SOURCE_ASSAYS or not IMAGE_ID.fullmatch(lock["image_id"]):raise ValueError("Invalid assay/image")
     entry={"schema":1,"name":name.strip(),"reviewer":reviewer.strip(),"approved_utc":now(),"status":"user_reviewed_local_candidate",
            "assay":job["assay"],"software_version":__version__,"fingerprint":lock["fingerprint"],"source":src.decode("utf-8"),"source_sha256":info["source_sha256"],"image_id":lock["image_id"],
-           "fixed_settings":fixed_settings(job["settings"]),"baseline_parameters":asdict(Parameters(**job["settings"].get("parameters",{}))),
+           "fixed_settings":fixed_settings(job["settings"],job["assay"]),"baseline_parameters":asdict(Parameters(**job["settings"].get("parameters",{}))),
            "calibration":{k:lock[k]["metrics"] for k in ("baseline","candidate")},"holdout":{k:ev[k]["metrics"] for k in ("baseline","candidate")},
            "holdout_independent_repeats":ev["candidate"]["independent_repeats"],"evaluation_sha256":digest(evraw),"limitations":"Local user-reviewed candidate; not general scientific validation or security certification."}
     ident=digest(canonical(entry));registry.mkdir(parents=True,exist_ok=True);path=registry/(ident+".json")
@@ -52,7 +55,7 @@ def for_job(assay,settings):
     spec=settings.get("source_plugin")
     if not isinstance(spec,dict) or set(spec)!={"path","id"}:raise ValueError("Invalid source plugin reference")
     entry=load_source(spec["path"],spec["id"])
-    if assay!=entry["assay"] or fixed_settings(settings)!=entry["fixed_settings"]:raise ValueError("Assay, pixel calibration or validated size/shape filters changed")
+    if assay!=entry["assay"] or fixed_settings(settings,entry["assay"])!=entry["fixed_settings"]:raise ValueError("Assay, pixel calibration or validated size/shape filters changed")
     return entry
 
 def export_source_job(path,job,output,choice="candidate"):
@@ -60,9 +63,9 @@ def export_source_job(path,job,output,choice="candidate"):
     entry=load_source(path,check_runtime=choice=="candidate")
     if entry["assay"]!=job["assay"]:raise ValueError("Assay mismatch")
     result=deepcopy(job);settings=result["settings"]
-    if fixed_settings(settings)!=entry["fixed_settings"]:raise ValueError("Use matching validated scale and filters; recalibrate for changed settings")
+    if fixed_settings(settings,entry["assay"])!=entry["fixed_settings"]:raise ValueError("Use matching validated scale and filters; recalibrate for changed settings")
     settings.pop("source_plugin",None)
-    settings["parameters"]=deepcopy(entry["baseline_parameters"])
+    if entry["assay"] in ("transwell","colony"):settings["parameters"]=deepcopy(entry["baseline_parameters"])
     if choice=="candidate":
         settings["source_plugin"]={"path":str(Path(path).resolve()),"id":Path(path).stem}
     write_json(Path(output),result);return result

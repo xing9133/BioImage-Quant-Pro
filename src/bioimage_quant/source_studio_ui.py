@@ -9,14 +9,15 @@ from .source_advisor import suggest_source,source_prompt,api_source
 from .source_loop import run_loop
 
 def open_source_studio(parent,job):
-    if job["assay"] not in ("transwell","colony"):raise ValueError("源码试验仅支持Transwell和克隆形成")
+    from .source_nuclear import SOURCE_ASSAYS,NUCLEAR_ASSAYS,NUCLEAR_EXAMPLE
+    if job["assay"] not in SOURCE_ASSAYS:raise ValueError("当前实验暂不支持源码优化")
     win=tk.Toplevel(parent);win.title("AI Algorithm Studio · 候选源码");win.geometry("1000x780");win.minsize(760,580)
     ttk.Label(win,text="AI Algorithm Studio",style="Title.TLabel",padding=12).pack(anchor="w")
     ttk.Label(win,text="候选源码只在独立 Docker Linux 容器运行；需要用户自行安装 Docker 并构建可信镜像。容器不是绝对安全隔离。",wraplength=930,padding=(12,0,12,6)).pack(anchor="w")
     ttk.Label(win,text="识别问题（仅校准数据，不含身份信息、组间预期或测试答案）",padding=(12,3)).pack(anchor="w")
     problem=tk.Text(win,height=3,wrap="word");problem.pack(fill="x",padx=12)
     ttk.Label(win,text="候选源码 · 审阅后保存为独立工作区",padding=(12,5)).pack(anchor="w")
-    editor=tk.Text(win,wrap="none",height=16,font=("Consolas",10));editor.pack(fill="both",expand=True,padx=12);editor.insert("1.0",EXAMPLE)
+    editor=tk.Text(win,wrap="none",height=16,font=("Consolas",10));editor.pack(fill="both",expand=True,padx=12);editor.insert("1.0",NUCLEAR_EXAMPLE if job["assay"] in NUCLEAR_ASSAYS else EXAMPLE)
     image=tk.StringVar();row=ttk.Frame(win,padding=12);row.pack(fill="x")
     ttk.Label(row,text="本地可信镜像 ID (sha256:...)").pack(side="left");ttk.Entry(row,textvariable=image).pack(side="left",fill="x",expand=True,padx=5)
     provider=tk.StringVar(value="codex");model=tk.StringVar(value="deepseek-flash");base_url=tk.StringVar();visual=tk.BooleanVar(value=False)
@@ -37,7 +38,7 @@ def open_source_studio(parent,job):
         return dict(rounds=n,budget_seconds=m*60 if m else None,request_timeout=t,target_f1=a,target_dice=b,early_stop=early.get())
     def advisor():
         p,m=provider.get(),model.get().strip()
-        if p=="codex":return suggest_source
+        if p=="codex":return lambda problem,**kw:suggest_source(problem,assay=job["assay"],**kw)
         url=base_url.get().strip() if p=="compatible" else None
         if p=="compatible":
             from .source_advisor import compatible_endpoint
@@ -45,7 +46,7 @@ def open_source_studio(parent,job):
             if not messagebox.askyesno("第三方服务",f"API Key及授权数据将发送至 {endpoint}。请确认你信任该服务商。继续？",parent=win):return None
         key=simpledialog.askstring("用户API Key",f"{p} API Key，仅本次操作使用",show="*",parent=win)
         if not key:return None
-        return lambda problem,**kw:api_source(p,m,key,problem,base_url=url,**kw)
+        return lambda problem,**kw:api_source(p,m,key,problem,base_url=url,assay=job["assay"],**kw)
     status=tk.StringVar(value="源码尚未验证，示例不是新AI算法。");ttk.Label(win,textvariable=status,wraplength=930,padding=10).pack(fill="x")
     q=queue.Queue();state={"busy":False,"reason":"","cancel":threading.Event()}
     def work(fn,kind):
@@ -66,7 +67,7 @@ def open_source_studio(parent,job):
     def export_prompt():
         path=filedialog.asksaveasfilename(parent=win,defaultextension=".txt")
         if path:
-            with Path(path).open("x",encoding="utf-8") as fp:fp.write(source_prompt(problem.get("1.0","end").strip()))
+            with Path(path).open("x",encoding="utf-8") as fp:fp.write(source_prompt(problem.get("1.0","end").strip(),job["assay"]))
             status.set("已导出提示词，可交给其他AI；返回代码仅作为候选。")
     def import_source():
         path=filedialog.askopenfilename(parent=win,filetypes=[("Python source","*.py")])

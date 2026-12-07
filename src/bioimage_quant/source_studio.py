@@ -71,10 +71,13 @@ def validate_labels(labels,eligible):
 def docker_predict(source,rgb,eligible,image_id,timeout=45):
     inspect_source(source)
     if not isinstance(image_id,str) or not IMAGE_ID.fullmatch(image_id):raise ValueError("Require locally built immutable Docker image ID sha256:...")
-    if rgb.dtype!=np.uint8 or rgb.ndim!=3 or rgb.shape[2]!=3 or eligible.shape!=rgb.shape[:2] or eligible.dtype!=bool or not 0<eligible.size<=MAX_PIXELS:raise ValueError("Invalid input or exceeds 4M pixel budget")
+    if rgb.ndim==3 and rgb.shape[2]==3 and rgb.dtype==np.uint8:mode=1
+    elif rgb.ndim==2 and rgb.dtype in (np.dtype("uint8"),np.dtype("uint16")):mode=2 if rgb.dtype==np.uint8 else 3
+    else:raise ValueError("Require native uint8 RGB or uint8/uint16 nuclear plane")
+    if eligible.shape!=rgb.shape[:2] or eligible.dtype!=bool or not 0<eligible.size<=MAX_PIXELS:raise ValueError("Invalid input or exceeds 4M pixel budget")
     if not 1<=timeout<=120:raise ValueError("Invalid timeout")
     h,w=eligible.shape;expected=h*w*4
-    data=struct.pack("<II",h,w)+rgb.tobytes()+eligible.astype(np.uint8).tobytes()
+    data=struct.pack("<IIII",0x42495132,h,w,mode)+(rgb.astype("<u2",copy=False) if mode==3 else rgb).tobytes()+eligible.astype(np.uint8).tobytes()
     name="bioimage-candidate-"+uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="bioimage-source-") as tmp:
         path=Path(tmp)/"candidate.py";path.write_bytes(source.encode("utf-8"));path.chmod(0o644)
@@ -122,7 +125,10 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
     rows=[]
     if artifacts is not None:artifacts=Path(artifacts);artifacts.mkdir(exist_ok=False)
     for index,ent in enumerate(entries,1):
-        c=ent["case"];rgb,sha=load_rgb_local(c["image"])
+        c=ent["case"]
+        from .source_nuclear import NUCLEAR_ASSAYS,native_plane,nuclear_filter
+        nuclear=job["assay"] in NUCLEAR_ASSAYS
+        rgb,sha=native_plane(c) if nuclear else load_rgb_local(c["image"])
         if sha!=ent["image_sha256"]:raise ValueError("Source changed")
         if c.get("exclude"):
             exclude,eh=load_plane(c["exclude"],c.get("exclude_channel"))
@@ -136,7 +142,8 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         ref=tifffile.imread(io.BytesIO(raw))
         if ref.shape!=valid.shape or np.any((ref>0)&~valid):raise ValueError("Reference outside eligible ROI")
         # No reference image or experiment metadata is passed into the worker.
-        pred=fixed_filters(validate_labels(predict(source,rgb,valid,image_id),valid),job["settings"])
+        pred=validate_labels(predict(source,rgb,valid,image_id),valid)
+        pred=nuclear_filter(pred,job["settings"]) if nuclear else fixed_filters(pred,job["settings"])
         if artifacts is not None:
             folder=artifacts/f"field_{index:03d}"
             m=save_diagnostics(folder,ref,pred)
@@ -144,7 +151,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
             from PIL import Image
             from .assay_runner import visualize
             Image.fromarray(visualize(rgb,pred)).save(folder/"candidate_overlay.png")
-            write_json(folder/"source.json",{"image_sha256":sha,"reference_sha256":ent["mask_sha256"],"source_sha256":digest(source.encode("utf-8")),"image_id":image_id,"partition_directory":artifacts.name})
+            write_json(folder/"source.json",{"image_sha256":sha,"reference_sha256":ent["mask_sha256"],"source_sha256":digest(source.encode("utf-8")),"image_id":image_id,"partition_directory":artifacts.name,"input_kind":"nuclear" if nuclear else "rgb","image_channel":c.get("image_channel")})
         else:m,_,_=diagnose(ref,pred)
         rows.append({"replicate":c["replicate"],"field":c["field"],**m})
     units={}
@@ -153,7 +160,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
 
 def studio_fingerprint():
     root=Path(__file__).parent
-    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py")}}
+    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py")}}
 
 def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_predict):
     if len(job["cases"])>MAX_FIELDS:raise ValueError("Source trial limited to 30 fields")

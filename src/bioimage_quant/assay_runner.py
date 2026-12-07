@@ -74,13 +74,14 @@ def visualize(image,labels,positive=None):
 
 def methods(assay,effective):
     descriptions={"puncta_pair":"Two-channel candidate puncta, maximum-cardinality one-to-one centroid proximity pairing.","neurite":"Thresholded 2D fiber candidate skeleton and graph branch measurements.","live_dead":"Live/dead reporter classification in independent supplied cell masks; ambiguous classes retained.","tunel":"Nuclear TUNEL positivity using recorded nuclear and signal thresholds.","masson":"HSV collagen candidate area relative to OD tissue mask.","sirius_red":"Brightfield red collagen candidate area relative to OD tissue mask.","nissl":"Nissl color candidate objects and tissue-normalized density.","sa_beta_gal":"Blue stain candidate area, not a positive-cell rate.","ttc":"Pale TTC candidate area in explicit hemisphere labels, indirect edema correction.","tandem":"Red-anchored reporter puncta classified by overlap with thresholded green candidates.","probe_intensity":"Native signal intensity over identical valid ROI or supplied cell mask; optional positive area threshold independent of MFI.","mitochondria":"Native mitochondrial signal threshold, connected structures, skeleton graph and shape descriptors.","puncta":"Native punctate signal segmentation, candidate area and intensity, optional cell assignment.","ratio_image":"Ratio of background-corrected native channel sums in identical ROI or supplied cell masks, with saturation checks.","golgi":"Dark foreground candidate segmentation, 2D skeleton and explicit soma-centered Sholl.","microglia":"IBA1 foreground and soma-seeded watershed candidates; calibrated pixel-graph skeleton, branch topology, Sholl and finite-scale box descriptors.","abeta":"Thresholded Aβ plaque candidates, area, size and native fluorescence.","amyloid_spatial":"Registered Aβ/IBA1/CD68 positive masks, 2D overlap and nearest-plaque disjoint distance shells.","ihc":"Two-stain nonnegative H/DAB optical-density unmixing and tissue-normalized DAB positive area, integrated and average OD.","ihc_hscore":"Mean DAB OD in supplied cell masks classified into four intensity grades; H-score weighted 0–300.","oil_red_o":"Red HSV and red-excess thresholds in the analysis ROI.","bodipy":"Native fluorescence threshold and candidate droplet measurement, optional cell-label assignment.","filipin":"Native fluorescence intensity and positive area, optional cell-mask measurements.","nc_auto":"Marker-constrained nuclear-seeded watershed candidate cell masks and nuclear/cytoplasmic intensity ratio.","if_multi":"Shared nuclear masks with native-intensity per-marker fluorescence and pairwise nuclear co-positivity.","if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented using the recorded native-intensity threshold method, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
-    if "custom_source" in effective:descriptions[assay]="Registered user-reviewed candidate segmentation in offline Docker, with host-side fixed area/circularity filters and raw label measurements; built-in threshold not used."
+    if "custom_source" in effective:descriptions[assay]="Registered user-reviewed candidate segmentation in offline Docker; host-side fixed object filters and native marker measurements where applicable. Built-in segmentation labels replaced."
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
 def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=False):
     config=dict(settings);source={}
     plugin=config.pop("source_plugin",None)
-    if plugin is not None and (not allow_custom_source or assay not in ("transwell","colony")):raise ValueError("Custom source requires explicit authorization and supported assay")
+    from .source_nuclear import SOURCE_ASSAYS,NUCLEAR_ASSAYS
+    if plugin is not None and (not allow_custom_source or assay not in SOURCE_ASSAYS):raise ValueError("Custom source requires explicit authorization and supported assay")
     if "candidate_labels" in config:raise ValueError("Candidate labels must come from registered source")
     if 'corrected_labels' in config:raise ValueError('Use verified correction workflow')
     overrides={} if correction is None else correction['labels']
@@ -126,6 +127,25 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
             result.extra["later_adaptive_info"]=other.extra.get("adaptive_info")
             result.extra["later_overlay"]=visualize(later,other.labels)
             result.warnings.extend(other.warnings)
+    elif assay in NUCLEAR_ASSAYS and plugin is not None:
+        from .source_registry import for_job
+        from .source_studio import docker_predict,validate_labels
+        from .source_nuclear import nuclear_filter
+        from .cell_assays import _region
+        image=read("image");entry=for_job(assay,settings)
+        region,_=_region(image.shape,config.get("roi"),exclude)
+        predicted=nuclear_filter(validate_labels(docker_predict(entry["source"],image,region,entry["image_id"]),region),settings)
+        # Candidate replaces nuclear segmentation only. Native marker intensities and thresholds untouched.
+        final=overrides.get("labels",predicted)
+        if assay=="if_multi":
+            marker_settings=config.pop("marker_settings");channels={name:read("marker_"+name) for name in marker_settings}
+            result=multichannel_if(image,channels,marker_settings,corrected_labels=final,**config)
+        else:
+            signal=read("signal");fn=edu if assay=="edu" else immunofluorescence
+            result=fn(image,signal,corrected_labels=final,**config)
+        result.effective["custom_source"]={"id":plugin["id"],"name":entry["name"],"source_sha256":entry["source_sha256"],"image_id":entry["image_id"],"status":entry["status"],"scope":"nuclear_segmentation_only"}
+        result.extra["custom_source_snapshot"]=entry
+        result.warnings.append("Custom source validated for nuclear segmentation only; marker positivity and intensity require separate scientific validation.")
     elif assay=="edu":
         image=read("image")
         signal=read("signal")

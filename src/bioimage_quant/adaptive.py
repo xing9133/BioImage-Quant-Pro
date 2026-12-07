@@ -45,7 +45,8 @@ def default_proposals(base):
 
 def _key(c):return tuple(c[k] for k in ("group","replicate","field"))
 def read_split(job,csv_path):
-    if job.get("schema")!=1 or job.get("assay") not in ("transwell","colony"):raise ValueError("Calibration v1 supports Transwell/colony")
+    from .source_nuclear import SOURCE_ASSAYS
+    if job.get("schema")!=1 or job.get("assay") not in SOURCE_ASSAYS:raise ValueError("Unsupported calibration assay")
     if job["settings"].get("source_plugin") is not None:raise ValueError("Use baseline job for calibration, not registered custom source")
     cases=job["cases"]
     if not 2<=len(cases)<=MAX_FIELDS:raise ValueError("Require 2–100 fields")
@@ -76,7 +77,10 @@ def evaluate_recipe(job,entries,parameters):
     settings=copy.deepcopy(job["settings"]);settings.pop("parameters",None)
     rows=[]
     for ent in entries:
-        c=ent["case"];a,ih=load_rgb_local(c["image"])
+        c=ent["case"]
+        from .source_nuclear import NUCLEAR_ASSAYS,native_plane,nuclear_baseline
+        nuclear=job["assay"] in NUCLEAR_ASSAYS
+        a,ih=native_plane(c) if nuclear else load_rgb_local(c["image"])
         if ih!=ent["image_sha256"]:raise ValueError("Source changed")
         path=Path(ent["mask"]);raw=path.read_bytes()
         if digest(raw)!=ent["mask_sha256"]:raise ValueError("Reference changed")
@@ -90,9 +94,14 @@ def evaluate_recipe(job,entries,parameters):
         else:exclude=None
         cfg={**settings,"exclude":exclude}
         if "roi" in c:cfg["roi"]=c["roi"]
-        res=stained(a,Parameters(**parameters),assay=job["assay"],**cfg)
-        if np.any((ref>0)&~res.extra["roi"]):raise ValueError("Reference foreground outside eligible ROI")
-        m,_,_=diagnose(ref,res.labels)
+        if nuclear:
+            from .cell_assays import _region
+            region,_=_region(a.shape,cfg.get("roi"),exclude)
+            labels=nuclear_baseline(a,region,cfg)
+        else:
+            res=stained(a,Parameters(**parameters),assay=job["assay"],**cfg);region=res.extra["roi"];labels=res.labels
+        if np.any((ref>0)&~region):raise ValueError("Reference foreground outside eligible ROI")
+        m,_,_=diagnose(ref,labels)
         rows.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],**m})
     # Equal biological-repeat weights; no expected group differences as optimization objective.
     units={}
@@ -116,6 +125,7 @@ def neighbor_proposals(base):
     return {"candidates":[{"parameters":x,"reason":r} for x,r in options]}
 
 def calibrate_only(job,reference_csv,proposals,output,objective="object_f1",rounds=1):
+    if job["assay"] not in ("transwell","colony"):raise ValueError("Parameter calibration supports stained assays only; use source studio for nuclei")
     if type(rounds) is not int or not 1<=rounds<=3:raise ValueError("Rounds must be 1–3")
     if objective not in ("object_f1","dice"):raise ValueError("Unknown calibration objective")
     base=asdict(Parameters(**job["settings"].get("parameters",{})))
