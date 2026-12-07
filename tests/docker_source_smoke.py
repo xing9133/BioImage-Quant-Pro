@@ -189,3 +189,15 @@ for assay,source in (("neurite",FIBER_SOURCE),("puncta",PUNCTA_SOURCE)):
             assert rec[0]["metrics"]["puncta_candidate_count"]==2
             assert rec[0]["metrics"]["field_intden_raw"]==old[0]["metrics"]["field_intden_raw"]==496000
         print("NEURO_SOURCE_PASS",json.dumps({"assay":assay,"data":"SYNTHETIC","container":"REAL","baseline":ev["baseline"]["metrics"],"candidate":ev["candidate"]["metrics"]}))
+
+
+from pair_source_fixture import make_pair_sources
+from bioimage_quant.pair_validation import validate_job as validate_pair_job
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp);pair,csv=make_pair_sources(root,image)
+    rec,fail=run_job(pair,root/"pair_batch",allow_custom_source=True)
+    assert not fail and rec[0]["metrics"]["matched_pair_count"]==2
+    assert rec[0]["metrics"]["a_overlapping_percent"]==50
+    report=validate_pair_job(pair,csv,root/"pair_validation",True)
+    assert report["aggregate"]["candidate"]["pair_f1"]["mean"]==1
+    print("PAIR_SOURCE_PASS",json.dumps({"data":"SYNTHETIC","container":"REAL","baseline":report["aggregate"]["baseline"],"candidate":report["aggregate"]["candidate"]}))

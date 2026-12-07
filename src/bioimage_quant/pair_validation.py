@@ -61,6 +61,8 @@ def validate_job(job,reference_csv,output,allow_custom_source=False,predict=None
         if unit in reps and reps[unit]!=c["group"]:raise ValueError("Repeat crosses groups")
         reps[unit]=c["group"]
         if custom and (c.get("labels_a") or c.get("labels_b")):raise ValueError("Registered source and supplied labels cannot be mixed")
+        for q in ("labels_a","labels_b"):
+            if c.get(q) and Path(c[q]).resolve() in refs[k]:raise ValueError("Prediction label path must not be a reference label path")
         paths=[Path(c[q]) for q in ("image","signal")]+refs[k]
         paths += [Path(c[q]) for q in ("exclude","labels_a","labels_b") if c.get(q)]
         h=[digest(p.read_bytes()) for p in paths]
@@ -71,6 +73,7 @@ def validate_job(job,reference_csv,output,allow_custom_source=False,predict=None
         hashes[k]=(paths,h)
     out=Path(output);out.mkdir(parents=True,exist_ok=False)
     write_json(out/"test_started.json",{"reference_csv_sha256":digest(raw),"status":"attempted"})
+    write_json(out/"job.json",job)
     rows=[]
     for c in cases:
         k=key(c);paths,h=hashes[k]
