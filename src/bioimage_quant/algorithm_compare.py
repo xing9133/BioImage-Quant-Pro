@@ -1,5 +1,5 @@
 """Matched-field algorithm comparisons, never automatic selection or promotion."""
-import csv,json,math
+import csv
 from pathlib import Path
 from statistics import mean
 from copy import deepcopy
@@ -8,7 +8,7 @@ import tifffile
 from PIL import Image
 from .assay_runner import run_job,load_plane,load_rgb_local,visualize,table_csv
 from .assay_review import baseline as verify_bundle
-from .workspace import digest,write_json
+from .workspace import write_json
 from .error_analysis import diagnose
 from .sample_manager import columns
 
@@ -34,7 +34,7 @@ def lock_inputs(a,b):
     for job in (a,b):
         req,opt=columns(job["assay"],job["settings"])
         for c in job["cases"]:
-            for k in set(req+opt)|{"labels_a","labels_b","green_labels"}:
+            for k in set(req+opt)|{"labels_a","labels_b","green_labels","cells"}:
                 if c.get(k):
                     p=str(Path(c[k]).resolve())
                     if p not in files:files[p]=file_hash(p)
