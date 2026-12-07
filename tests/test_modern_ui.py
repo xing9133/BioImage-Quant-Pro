@@ -357,3 +357,48 @@ def test_local_preview_and_histogram_gui(tmp_path,monkeypatch):
         assert not (app.preview_dir.parent/"results.xlsx").exists()
     finally:
         app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_multichannel_inspector_threshold_and_display_isolation(tmp_path,monkeypatch):
+    import time
+    import tkinter as tk
+    from tkinter import ttk
+    import numpy as np
+    import tifffile
+    from bioimage_quant import modern_ui as ui
+    a=np.full((64,64),200,np.uint16);a[8:16,8:16]=800
+    b=np.full((64,64),100,np.uint16);b[8:16,8:16]=900
+    p=tmp_path/"r.tif";q=tmp_path/"g.tif";tifffile.imwrite(p,a);tifffile.imwrite(q,b)
+    root=tk.Tk()
+    monkeypatch.setattr(ui.messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    def pump(pred):
+        deadline=time.monotonic()+30
+        while not pred() and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert pred()
+    def walk(w):
+        yield w
+        for child in w.winfo_children():yield from walk(child)
+    try:
+        app=ui.Workbench(root)
+        app.apply_job({"schema":1,"assay":"tandem","settings":defaults("tandem"),"cases":[{"group":"G","replicate":"R","field":"F","image":str(p),"signal":str(q)}]});root.update()
+        original=app.config()
+        app.open_channel_inspector()
+        pump(lambda:any(isinstance(w,tk.Toplevel) and "多通道荧光预览" in w.title() for w in root.winfo_children()))
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and "多通道荧光预览" in w.title())
+        widgets=list(walk(win))
+        next(w for w in widgets if isinstance(w,ttk.Button) and w.cget("text")=="单通道").invoke()
+        chooser=next(w for w in widgets if isinstance(w,ttk.Combobox) and "GFP" in str(w.cget("values")))
+        chooser.current(1);chooser.event_generate("<<ComboboxSelected>>");root.update()
+        color=next(w for w in widgets if isinstance(w,ttk.Combobox) and "magenta" in w.cget("values"))
+        color.set("magenta");color.event_generate("<<ComboboxSelected>>");root.update()
+        assert app.config()==original
+        row=next(w.master for w in widgets if isinstance(w,ttk.Label) and w.cget("text")=="实际分析阈值")
+        entry=next(w for w in row.winfo_children() if isinstance(w,ttk.Entry))
+        entry.delete(0,"end");entry.insert(0,"500")
+        next(w for w in widgets if isinstance(w,ttk.Button) and w.cget("text")=="应用实际阈值并重新预览").invoke()
+        pump(lambda:app.preview_dir is not None and not app.busy)
+        assert app.config()["settings"]=={**original["settings"],"green_threshold":500}
+        assert app.current_preview_valid()
+    finally:
+        app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
