@@ -1,0 +1,25 @@
+name: AI 10.8 grouped IBA1 count comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/iba1-grouped-count.yml'
+      - 'benchmarks/iba1_grouped_count.py'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e . roifile
+      - run: python benchmarks/iba1_grouped_count.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iba1-grouped-count-report
+          path: iba1_grouped_report.json
