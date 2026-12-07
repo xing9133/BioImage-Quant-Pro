@@ -26,6 +26,7 @@ def reviewed_source(folder):
     if len(candidates)!=1:raise ValueError("Ambiguous source field")
     c=candidates[0]
     if c.get("specimen_type")!="tissue_section" or not c.get("section_id"):raise ValueError("Source requires tissue and section ID")
+    if not (folder/"review"/"confirmation.json").is_file():raise ValueError("Source IBA1 field has not been confirmed")
     review=load_correction(folder,"microglia",c,job["settings"])
     region=tifffile.imread(folder/"roi.tif")>0
     labels=validate_instances(review["labels"]["labels"],region)
