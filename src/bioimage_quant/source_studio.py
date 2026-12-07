@@ -153,7 +153,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
 
 def studio_fingerprint():
     root=Path(__file__).parent
-    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py")}}
+    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py")}}
 
 def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_predict):
     if len(job["cases"])>MAX_FIELDS:raise ValueError("Source trial limited to 30 fields")

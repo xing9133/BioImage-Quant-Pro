@@ -43,12 +43,19 @@ def suggest_source(problem,images=(),consent=False,previous=None,feedback=None,t
         return parse_source_answer(out.read_text(encoding="utf-8"))
 
 
-def api_source(provider,model,key,problem,images=(),consent=False,previous=None,feedback=None,timeout=180):
+def compatible_endpoint(base_url):
+    from urllib.parse import urlsplit,urlunsplit
+    if not isinstance(base_url,str) or len(base_url)>500 or any(c.isspace() for c in base_url):raise ValueError("Invalid base URL")
+    u=urlsplit(base_url)
+    if u.scheme!="https" or not u.hostname or u.username or u.password or u.query or u.fragment:raise ValueError("Use HTTPS base URL without credentials, query or fragment")
+    return urlunsplit((u.scheme,u.netloc,u.path.rstrip("/")+"/chat/completions","",""))
+
+def api_source(provider,model,key,problem,images=(),consent=False,previous=None,feedback=None,timeout=180,base_url=None):
     """Official provider endpoints; keys in memory only, no automatic image transfer."""
     import re,base64,urllib.request,urllib.error
     from .ai_advisor import ENDPOINTS,NoRedirect
     if consent is not True:raise ValueError("Explicit external transmission consent required")
-    if provider not in ENDPOINTS or not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}",model):raise ValueError("Invalid provider/model")
+    if provider not in (*ENDPOINTS,"compatible") or not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,100}",model):raise ValueError("Invalid provider/model")
     if not isinstance(key,str) or not key or any(c in key for c in "\r\n"):raise ValueError("API key required")
     if type(timeout) is not int or not 1<=timeout<=1800:raise ValueError("Invalid request timeout")
     if len(images)>2:raise ValueError("At most two calibration previews")
@@ -59,7 +66,8 @@ def api_source(provider,model,key,problem,images=(),consent=False,previous=None,
         for path in images:content.append({"type":"image_url","image_url":{"url":"data:image/png;base64,"+base64.b64encode(preview_bytes(path)).decode("ascii")}})
     body={"model":model,"messages":[{"role":"user","content":content}],"stream":False}
     if provider=="openai":body["store"]=False
-    req=urllib.request.Request(ENDPOINTS[provider],data=json.dumps(body).encode(),headers={"Content-Type":"application/json","Authorization":"Bearer "+key},method="POST")
+    endpoint=compatible_endpoint(base_url) if provider=="compatible" else ENDPOINTS[provider]
+    req=urllib.request.Request(endpoint,data=json.dumps(body).encode(),headers={"Content-Type":"application/json","Authorization":"Bearer "+key},method="POST")
     try:
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=timeout) as r:raw=r.read(512001)
     except urllib.error.HTTPError as ex:raise ValueError(f"Provider HTTP {ex.code}; check model, key and quota") from None

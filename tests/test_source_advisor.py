@@ -47,3 +47,9 @@ def test_api_source_mock(monkeypatch):
     assert a.api_source("deepseek","deepseek-flash","secret","weak stain",consent=True,timeout=240)["source"]==EXAMPLE
     assert calls[0][0]=="https://api.deepseek.com/chat/completions" and calls[0][2]==240
     assert "secret" not in json.dumps(calls)
+
+
+def test_compatible_endpoint():
+    assert a.compatible_endpoint("https://api.example.org/v1/")=="https://api.example.org/v1/chat/completions"
+    for url in ("http://api.example.org/v1","https://user:secret@example.org/v1","https://example.org/v1?key=secret","https://example.org/v1#x"):
+        with pytest.raises(ValueError):a.compatible_endpoint(url)

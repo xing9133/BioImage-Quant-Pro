@@ -52,3 +52,19 @@ def test_user_budget(tmp_path):
     r=run_loop(job,csv,bad,tmp_path/"flex","sha256:"+"a"*64,rounds=7,budget_seconds=None,request_timeout=240,early_stop=False,consent=True,revise=revision,predict=predictor)
     assert r["remote_calls"]==6 and calls==[240]*6
     assert r["budget_seconds"] is None and r["early_stop"] is False
+
+
+def test_visual_feedback_calibration_only(tmp_path):
+    from pathlib import Path
+    job,csv=fixture(tmp_path);calls=[]
+    def visual_revision(s,feedback,t,images):
+        assert len(images)==1
+        path=Path(images[0]);assert "calibration" in path.name
+        with Image.open(path) as im:assert im.size==(1536,550)
+        calls.append(path)
+        return {"source":EXAMPLE,"reason":"mock visual correction"}
+    out=tmp_path/"visual"
+    r=run_loop(job,csv,EXAMPLE.replace(".15",".8"),out,"sha256:"+"a"*64,rounds=2,consent=True,predict=predictor,visual_consent=True,revise_visual=visual_revision)
+    assert len(calls)==1 and r["selected_round"]==2 and r["visual_feedback_enabled"]
+    assert not (out/"holdout_diagnostics").exists()
+    with pytest.raises(ValueError):run_loop(job,csv,EXAMPLE,tmp_path/"invalid","sha256:"+"a"*64,consent=True,visual_consent=True)

@@ -19,15 +19,18 @@ def open_source_studio(parent,job):
     editor=tk.Text(win,wrap="none",height=16,font=("Consolas",10));editor.pack(fill="both",expand=True,padx=12);editor.insert("1.0",EXAMPLE)
     image=tk.StringVar();row=ttk.Frame(win,padding=12);row.pack(fill="x")
     ttk.Label(row,text="本地可信镜像 ID (sha256:...)").pack(side="left");ttk.Entry(row,textvariable=image).pack(side="left",fill="x",expand=True,padx=5)
-    provider=tk.StringVar(value="codex");model=tk.StringVar(value="deepseek-flash")
+    provider=tk.StringVar(value="codex");model=tk.StringVar(value="deepseek-flash");base_url=tk.StringVar();visual=tk.BooleanVar(value=False)
     rounds=tk.StringVar(value="5");minutes=tk.StringVar(value="20");timeout=tk.StringVar(value="180");early=tk.BooleanVar(value=True);f1=tk.StringVar(value=".90");dice=tk.StringVar(value=".90")
     settings=ttk.LabelFrame(win,text="AI 引擎与用户预算",padding=6);settings.pack(fill="x",padx=12)
     for label,var,col in (("模型",model,2),("候选总数",rounds,4),("总预算分钟（0不限）",minutes,6)):
         ttk.Label(settings,text=label).grid(row=0,column=col,sticky="w");ttk.Entry(settings,textvariable=var,width=17 if col==2 else 6).grid(row=0,column=col+1,padx=4)
-    ttk.Label(settings,text="引擎").grid(row=0,column=0);ttk.Combobox(settings,textvariable=provider,values=["codex","openai","deepseek"],state="readonly",width=10).grid(row=0,column=1,padx=4)
+    ttk.Label(settings,text="引擎").grid(row=0,column=0);ttk.Combobox(settings,textvariable=provider,values=["codex","openai","deepseek","compatible"],state="readonly",width=10).grid(row=0,column=1,padx=4)
     for label,var,col in (("请求超时秒",timeout,0),("目标F1",f1,2),("目标Dice",dice,4)):
         ttk.Label(settings,text=label).grid(row=1,column=col,sticky="w");ttk.Entry(settings,textvariable=var,width=6).grid(row=1,column=col+1,padx=4)
     ttk.Checkbutton(settings,text="达标提前停止",variable=early).grid(row=1,column=6,columnspan=2,sticky="w")
+    ttk.Label(settings,text="兼容API Base URL").grid(row=2,column=0,columnspan=2,sticky="w")
+    ttk.Entry(settings,textvariable=base_url).grid(row=2,column=2,columnspan=4,sticky="ew",padx=4)
+    ttk.Checkbutton(settings,text="自动视觉反馈（校准集）",variable=visual).grid(row=2,column=6,columnspan=2,sticky="w")
     def options():
         n=int(rounds.get());m=int(minutes.get());t=int(timeout.get());a=float(f1.get());b=float(dice.get())
         if n<1 or m<0 or not 1<=t<=1800 or not 0<a<=1 or not 0<b<=1:raise ValueError("请检查预算和目标")
@@ -35,9 +38,14 @@ def open_source_studio(parent,job):
     def advisor():
         p,m=provider.get(),model.get().strip()
         if p=="codex":return suggest_source
+        url=base_url.get().strip() if p=="compatible" else None
+        if p=="compatible":
+            from .source_advisor import compatible_endpoint
+            endpoint=compatible_endpoint(url)
+            if not messagebox.askyesno("第三方服务",f"API Key及授权数据将发送至 {endpoint}。请确认你信任该服务商。继续？",parent=win):return None
         key=simpledialog.askstring("用户API Key",f"{p} API Key，仅本次操作使用",show="*",parent=win)
         if not key:return None
-        return lambda problem,**kw:api_source(p,m,key,problem,**kw)
+        return lambda problem,**kw:api_source(p,m,key,problem,base_url=url,**kw)
     status=tk.StringVar(value="源码尚未验证，示例不是新AI算法。");ttk.Label(win,textvariable=status,wraplength=930,padding=10).pack(fill="x")
     q=queue.Queue();state={"busy":False,"reason":"","cancel":threading.Event()}
     def work(fn,kind):
@@ -91,12 +99,15 @@ def open_source_studio(parent,job):
         if not dest:return
         opt=options();n=opt["rounds"]
         if not messagebox.askyesno("高级自动源码迭代",f"执行初始源码，最多 {n-1} 次 {provider.get()} 修订，使用你自己的额度。仅发送源码、说明、校准汇总误差。后续源码未经逐轮审核，仅在可信隔离环境运行。确认继续？",parent=win):return
+        vis=visual.get() and n>1
+        if vis and not messagebox.askyesno("自动视觉反馈授权","每轮可能自动发送最差校准视野的原图、叠加图及误差图组合。请确认本次全部校准图像均已去标识化、允许外发；独立测试图像不会发送。文字可能印在像素中，软件不能自动识别全部敏感信息。继续？",parent=win):return
         fn=advisor() if n>1 else None
         if n>1 and fn is None:return
         s=editor.get("1.0","end-1c");desc=problem.get("1.0","end").strip();ident=image.get().strip()
         out=Path(dest)/datetime.now().strftime("source_loop_%Y%m%d_%H%M%S_%f");state["cancel"].clear()
         def revise(src,feedback,t):return fn(desc,consent=True,previous=src,feedback=feedback,timeout=t)
-        work(lambda:(run_loop(job,ref,s,out,ident,desc,consent=True,revise=revise,cancel=state["cancel"],progress=lambda m:q.put(("进度",m,None)),**opt),str(out)),"自动源码迭代")
+        def revise_visual(src,feedback,t,images):return fn(desc,consent=True,previous=src,feedback=feedback,timeout=t,images=images)
+        work(lambda:(run_loop(job,ref,s,out,ident,desc,consent=True,revise=revise,visual_consent=vis,revise_visual=revise_visual,cancel=state["cancel"],progress=lambda m:q.put(("进度",m,None)),**opt),str(out)),"自动源码迭代")
     def holdout():
         if state["busy"]:return
         path=filedialog.askdirectory(parent=win,title="选择锁定的源码试验目录")
