@@ -416,8 +416,8 @@ class Workbench:
         if folder and messagebox.askyesno("校正反馈","保存已确认的校正标签及本地溯源记录，仅用于后续校准，不能当成独立人工参考。继续？",parent=self.root):
             saved=capture_batch(self.result_dir,folder);self.status.set(f"已保存 {len(saved)} 个校准视野")
     def adaptive_lab(self):
-        from .source_nuclear import PLANE_ASSAYS
-        if self.assay in PLANE_ASSAYS:
+        from .source_nuclear import SPECIAL_ASSAYS
+        if self.assay in SPECIAL_ASSAYS:
             from .source_studio_ui import open_source_studio
             open_source_studio(self.root,self.config())
         else:

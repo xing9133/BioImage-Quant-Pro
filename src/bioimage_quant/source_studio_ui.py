@@ -9,7 +9,7 @@ from .source_advisor import suggest_source,source_prompt,api_source
 from .source_loop import run_loop
 
 def open_source_studio(parent,job):
-    from .source_nuclear import SOURCE_ASSAYS,PLANE_ASSAYS,source_contract
+    from .source_nuclear import SOURCE_ASSAYS,SPECIAL_ASSAYS,source_contract
     if job["assay"] not in SOURCE_ASSAYS:raise ValueError("当前实验暂不支持源码优化")
     from .usage_history import UsageHistory
     history=UsageHistory()
@@ -19,7 +19,7 @@ def open_source_studio(parent,job):
     ttk.Label(win,text="识别问题（仅校准数据，不含身份信息、组间预期或测试答案）",padding=(12,3)).pack(anchor="w")
     problem=tk.Text(win,height=3,wrap="word");problem.pack(fill="x",padx=12)
     ttk.Label(win,text="候选源码 · 审阅后保存为独立工作区",padding=(12,5)).pack(anchor="w")
-    editor=tk.Text(win,wrap="none",height=16,font=("Consolas",10));editor.pack(fill="both",expand=True,padx=12);editor.insert("1.0",source_contract(job["assay"])[1] if job["assay"] in PLANE_ASSAYS else EXAMPLE)
+    editor=tk.Text(win,wrap="none",height=16,font=("Consolas",10));editor.pack(fill="both",expand=True,padx=12);editor.insert("1.0",source_contract(job["assay"])[1] if job["assay"] in SPECIAL_ASSAYS else EXAMPLE)
     image=tk.StringVar();row=ttk.Frame(win,padding=12);row.pack(fill="x")
     ttk.Label(row,text="本地可信镜像 ID (sha256:...)").pack(side="left");ttk.Entry(row,textvariable=image).pack(side="left",fill="x",expand=True,padx=5)
     provider=tk.StringVar(value="codex");model=tk.StringVar(value="deepseek-flash");base_url=tk.StringVar();visual=tk.BooleanVar(value=False)

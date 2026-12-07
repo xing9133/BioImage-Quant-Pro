@@ -162,6 +162,18 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         if correction is not None:raise ValueError("Colocalization review requires ROI/threshold recalibration, not label painting")
         image=read("image");signal=read("signal")
         result=colocalization(image,signal,**config)
+    elif assay in ("ihc","masson","sirius_red") and plugin is not None:
+        from .source_registry import for_job
+        from .source_studio import docker_predict,validate_labels
+        from .source_histology import histo_run,histo_filter
+        entry=for_job(assay,settings);image=read("image",True)
+        if case.get("cells"):raise ValueError("Custom stain area mode does not accept cell labels")
+        base=histo_run(assay,image,settings,config.get("roi"),exclude);tissue=base.extra["roi"]
+        pred=histo_filter(assay,validate_labels(docker_predict(entry["source"],image,tissue,entry["image_id"]),tissue),settings)
+        result=histo_run(assay,image,settings,config.get("roi"),exclude,overrides.get("labels",pred))
+        result.effective["custom_source"]={"id":plugin["id"],"name":entry["name"],"source_sha256":entry["source_sha256"],"image_id":entry["image_id"],"status":entry["status"],"scope":"positive_stain_fixed_tissue"}
+        result.extra["custom_source_snapshot"]=entry
+        result.warnings.append("Custom positive stain mask only; fixed tissue denominator and native OD calculation unchanged. Inspect tissue mask independently.")
     elif assay in ("ihc","oil_red_o"):
         image=read("image",True)
         fn=ihc if assay=="ihc" else oil_red_o

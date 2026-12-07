@@ -46,18 +46,22 @@ def default_proposals(base):
 def _key(c):return tuple(c[k] for k in ("group","replicate","field"))
 def read_split(job,csv_path):
     from .source_nuclear import SOURCE_ASSAYS
+    from .source_histology import HISTO_ASSAYS
     if job.get("schema")!=1 or job.get("assay") not in SOURCE_ASSAYS:raise ValueError("Unsupported calibration assay")
     if job["settings"].get("source_plugin") is not None:raise ValueError("Use baseline job for calibration, not registered custom source")
     cases=job["cases"]
     if not 2<=len(cases)<=MAX_FIELDS:raise ValueError("Require 2–100 fields")
     csv_path=Path(csv_path)
     with csv_path.open(encoding="utf-8-sig",newline="") as fp:rows=list(csv.DictReader(fp))
-    index={}
+    index={};tissues={}
     for r in rows:
         k=_key(r)
         if k in index or r.get("partition") not in ("calibration","test") or not r.get("mask"):raise ValueError("Unique IDs, calibration/test partition and mask required")
         mask=Path(r["mask"])
         index[k]=(r["partition"],mask if mask.is_absolute() else csv_path.parent/mask)
+        if job["assay"] in HISTO_ASSAYS:
+            if not r.get("tissue_mask"):raise ValueError("Independent tissue_mask CSV column required for histology")
+            t=Path(r["tissue_mask"]);tissues[k]=t if t.is_absolute() else csv_path.parent/t
     if len(index)!=len(cases) or len({_key(c) for c in cases})!=len(cases) or set(index)!={_key(c) for c in cases}:raise ValueError("Reference rows must exactly match all fields")
     units={};image_hashes={};mask_hashes={};out={"calibration":[],"test":[]}
     for c in cases:
@@ -69,7 +73,10 @@ def read_split(job,csv_path):
         if mh in mask_hashes and mask_hashes[mh]!=partition:raise ValueError("Identical reference mask across partitions")
         image_hashes[ih]=partition;mask_hashes[mh]=partition
         exclude=c.get("exclude");eh=digest(Path(exclude).read_bytes()) if exclude else None
-        out[partition].append({"case":copy.deepcopy(c),"mask":str(mask.resolve()),"image_sha256":ih,"mask_sha256":mh,"exclude_sha256":eh})
+        entry={"case":copy.deepcopy(c),"mask":str(mask.resolve()),"image_sha256":ih,"mask_sha256":mh,"exclude_sha256":eh}
+        if job["assay"] in HISTO_ASSAYS:
+            t=tissues[_key(c)];entry.update(tissue_mask=str(t.resolve()),tissue_mask_sha256=digest(t.read_bytes()))
+        out[partition].append(entry)
     if not all(out.values()):raise ValueError("Both partitions required")
     return out
 
@@ -81,6 +88,8 @@ def evaluate_recipe(job,entries,parameters):
         from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_baseline
         nuclear=job["assay"] in PLANE_ASSAYS
         mito=job["assay"]=="mitochondria"
+        from .source_histology import HISTO_ASSAYS,histo_run,histo_filter,reference_tissue,histo_scores,histo_keys
+        histo=job["assay"] in HISTO_ASSAYS
         a,ih=native_plane(c) if nuclear else load_rgb_local(c["image"])
         if ih!=ent["image_sha256"]:raise ValueError("Source changed")
         path=Path(ent["mask"]);raw=path.read_bytes()
@@ -102,11 +111,15 @@ def evaluate_recipe(job,entries,parameters):
                 from .source_mito import mito_baseline,mito_labels,topology
                 labels=mito_baseline(a,region,cfg);ref=mito_labels(ref)
             else:labels=nuclear_baseline(a,region,cfg)
+        elif histo:
+            res=histo_run(job["assay"],a,settings,cfg.get("roi"),exclude);region=res.extra["analysis_region"];labels=res.labels
+            tissue_ref=reference_tissue(ent,ref,region);ref=histo_filter(job["assay"],ref,{"min_area":1})
         else:
             res=stained(a,Parameters(**parameters),assay=job["assay"],**cfg);region=res.extra["roi"];labels=res.labels
         if np.any((ref>0)&~region):raise ValueError("Reference foreground outside eligible ROI")
         m,_,_=diagnose(ref,labels)
         if mito:m.update(topology(ref,labels))
+        if histo:m.update(histo_scores(job["assay"],ref,labels,tissue_ref,res))
         rows.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],**m})
     # Equal biological-repeat weights; no expected group differences as optimization objective.
     units={}
@@ -115,6 +128,7 @@ def evaluate_recipe(job,entries,parameters):
     if job["assay"]=="mitochondria":
         from .source_mito import TOPOLOGY_METRICS
         keys+=TOPOLOGY_METRICS
+    if job["assay"] in HISTO_ASSAYS:keys+=histo_keys(job["assay"])
     metrics={k:mean(mean(r[k] for r in rs) for rs in units.values()) for k in keys}
     return {"metrics":metrics,"fields":rows,"independent_repeats":len(units)}
 

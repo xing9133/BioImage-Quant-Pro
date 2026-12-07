@@ -133,3 +133,5 @@ Source Studio session usage ledger: request attempts, success/failure, provider/
 V0.9.13: MitoTracker native-plane source optimization, connected network canonicalization, clDice and absolute footprint/skeleton length/branch/junction errors in calibration and independent registration gate. Native signal and host graph formulas preserved. No biological validation or package.
 
 Mito source tests: thin branch loss despite high Dice, topology gate, connected-ID canonicalization, synthetic native uint16 register/batch/rollback with raw integrated signal equality. Real container CI included.
+
+V0.9.14: IHC/Masson/Sirius Red custom positive stain segmentation; fixed tissue denominator, independently supplied tissue_mask CSV reference, Dice/area fraction/area error and IHC DAB IOD error; native host quantification preserved. No package.
