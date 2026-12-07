@@ -120,3 +120,38 @@ def test_source_studio_window():
         assert any(isinstance(w,tk.Toplevel) and "Algorithm Studio" in w.title() for w in root.winfo_children())
     finally:
         app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_reviewed_iba1_reuse_gui(tmp_path,monkeypatch):
+    import tkinter as tk
+    from tkinter import ttk
+    import numpy as np
+    import tifffile
+    from bioimage_quant.assay_runner import run_job
+    from bioimage_quant.assay_review import save_correction
+    from bioimage_quant import sample_manager as sm
+    a=np.zeros((32,32),np.uint16);a[8:16,8:16]=500
+    p=tmp_path/"iba1.tif";q=tmp_path/"lipid.tif";tifffile.imwrite(p,a);tifffile.imwrite(q,a)
+    case={"group":"G","replicate":"M1","field":"F1","specimen_type":"tissue_section","anatomical_region":"CA1","section_id":"S1","image":str(p)}
+    s={"threshold":100,"min_area":3,"soma_radius":2}
+    r,f=run_job({"schema":1,"assay":"microglia","settings":s,"cases":[case]},tmp_path/"source");assert not f
+    folder=tmp_path/"source"/"case_00001"
+    save_correction(folder,{"labels":tifffile.imread(folder/"labels.tif")},"reviewer")
+    monkeypatch.setattr(sm.filedialog,"askdirectory",lambda **kw:str(folder))
+    monkeypatch.setattr(sm.messagebox,"askyesno",lambda *a,**kw:True)
+    monkeypatch.setattr(sm.messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    root=tk.Tk();applied=[]
+    def walk(w):
+        yield w
+        for x in w.winfo_children():yield from walk(x)
+    try:
+        sm.open_manager(root,"bodipy",{"threshold":100,"min_area":3},[{**case,"image":str(q)}],lambda *a:None,applied.extend)
+        root.update()
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel))
+        tree=next(w for w in walk(win) if isinstance(w,ttk.Treeview));tree.selection_set("0")
+        next(w for w in walk(win) if isinstance(w,ttk.Button) and w.cget("text")=="复用已审核IBA1标签").invoke()
+        next(w for w in walk(win) if isinstance(w,ttk.Button) and w.cget("text")=="应用样本表").invoke()
+        assert applied[0]["cells"]==str(folder/"review"/"labels.tif")
+        assert applied[0]["cell_reuse"]["alignment_confirmed"]
+    finally:root.destroy()
