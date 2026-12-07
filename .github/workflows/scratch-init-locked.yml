@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - '.github/workflows/scratch-init-locked.yml'
+      - 'benchmarks/scratch_init_locked.py'
 permissions:
   contents: read
 jobs:
