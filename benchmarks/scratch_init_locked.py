@@ -30,5 +30,9 @@ def main():
             "dataset":d,"limitations":"Public cross-subset check, only two experiments, no prospective biological generalization, no automatic promotion. Gate is engineering target, not publication certification."}
     with Path("scratch_init_report.json").open("x",encoding="utf-8") as f:json.dump(report,f,indent=2,allow_nan=False)
     print(json.dumps({**{k:v for k,v in report.items() if k!="dataset"},"dataset":{k:v for k,v in d.items() if k not in ("rows","failures")}},indent=2))
-    if not complete:raise SystemExit(2)
+    if not complete:
+        print("INCOMPLETE DATASET DIAGNOSTICS:")
+        print(json.dumps(d["failures"],ensure_ascii=False,indent=2))
+        print("Actual paired references:",d["paired"],"expected:",EXPECTED[DATASET])
+        raise SystemExit(2)
 if __name__=="__main__":main()
