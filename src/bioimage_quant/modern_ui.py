@@ -407,6 +407,7 @@ class Workbench:
         if i is None:return
         c=self.cases[i];folder=self.preview_dir if self.preview_index==i and self.preview_dir else self.output_map.get(i)
         mode=self.view.get()
+        scope="局部临时预览（正式ROI不变）" if folder and folder==self.preview_dir and self.preview_signature is None else "临时预览" if folder and folder==self.preview_dir else "历史批次"
         if mode=="原图":
             a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
             self.primary_max=float(np.max(a));self.sync_slider()
@@ -417,24 +418,24 @@ class Workbench:
         elif mode=="结果摘要":
             m=json.loads((folder/"manifest.json").read_text(encoding="utf-8"));self.preview_image=None
             self.summary_text="\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:12])+"\n"+"\n".join(m.get("warnings",[])[:3])
-            self.caption.configure(text="结果摘要 · 完整指标及警告见 manifest.json / Excel");self.render();return
+            self.caption.configure(text=scope+" · 结果摘要及警告；正式分析才生成Excel");self.render();return
         elif mode=="双图对照":
             a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
             raw=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
             with Image.open(folder/"overlay.png") as im:overlay=im.copy()
             self.preview_image=compare_images(raw,overlay)
-            self.caption.configure(text="左：原图  |  右：分割叠加  ·  "+("临时预览" if folder==self.preview_dir else "历史批次"))
+            self.caption.configure(text="左：原图  |  右：分割叠加  ·  "+scope)
         elif mode=="二值掩膜":
             import tifffile
             mask=tifffile.imread(folder/"labels.tif")>0
             self.preview_image=Image.fromarray(mask.astype(np.uint8)*255).convert("RGB")
-            self.caption.configure(text="主输出二值掩膜 · 白色为候选前景 · "+("临时预览" if folder==self.preview_dir else "历史批次"))
+            self.caption.configure(text="主输出二值掩膜 · 白色为候选前景 · "+scope)
         else:
             p=folder/"overlay.png"
             if mode=="骨架 / 合并":
                 p=next((folder/n for n in ("soma_skeleton_overlay.png","skeleton_overlay.png","cell_marker_overlay.png","marker_merge_overlay.png") if (folder/n).is_file()),p)
             with Image.open(p) as im:self.preview_image=im.copy()
-            self.caption.configure(text="仅显示预览；定量使用原始像素")
+            self.caption.configure(text=scope+" · 显示增强不改变定量原始像素")
         self.render()
     def render(self):
         self.canvas.delete("all")
@@ -596,6 +597,7 @@ class Workbench:
         var,original=self.fields[path]
         win=tk.Toplevel(self.root);win.title("原始强度直方图 · 阈值");win.geometry("640x390");win.transient(self.root);win.grab_set()
         ttk.Label(win,text="有效ROI像素："+str(data["pixels"])+" · "+data["unit"],padding=10).pack(anchor="w")
+        ttk.Label(win,text="阈值线只表示主参数；最终对象还受算法模式、面积过滤及其他设置影响。",wraplength=600,padding=(10,0)).pack(anchor="w")
         canvas=tk.Canvas(win,bg="#182431",highlightthickness=0,height=230);canvas.pack(fill="both",expand=True,padx=12)
         text=tk.StringVar();ttk.Label(win,textvariable=text,padding=8).pack(anchor="w")
         counts=np.asarray(data["counts"]);edges=data["edges"];lo,hi=edges[0],edges[-1]
