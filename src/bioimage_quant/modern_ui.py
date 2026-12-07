@@ -118,6 +118,7 @@ class Workbench:
             if section.winfo_manager():section.pack_forget();heading.configure(text="▸  "+title)
             else:section.pack(fill="x",after=heading);heading.configure(text="▾  "+title)
         tk.Button(menu,text="  首页 / 快速开始",anchor="w",relief="flat",bd=0,highlightthickness=0,padx=12,pady=10,bg="#20566a",fg="white",activebackground="#25435c",command=lambda:self.safe(self.home)).pack(fill="x",padx=8,pady=(0,6))
+        tk.Button(menu,text="  算法管理中心",anchor="w",relief="flat",bd=0,highlightthickness=0,padx=12,pady=10,bg="#20566a",fg="white",activebackground="#25435c",command=lambda:self.safe(self.algorithm_center)).pack(fill="x",padx=8,pady=(0,6))
         for cat,items in CATEGORIES:
             section=tk.Frame(menu,bg=NAV)
             heading=tk.Button(menu,text="▾  "+cat,bg=NAV,fg="#a4bbce",activebackground=NAV,activeforeground="white",anchor="w",relief="flat",bd=0,highlightthickness=0,padx=14,pady=8,font=("Microsoft YaHei UI",9,"bold"))
@@ -425,6 +426,9 @@ class Workbench:
         folder=filedialog.askdirectory(parent=self.root,title="选择本地人工校正校准库")
         if folder and messagebox.askyesno("校正反馈","保存已确认的校正标签及本地溯源记录，仅用于后续校准，不能当成独立人工参考。继续？",parent=self.root):
             saved=capture_batch(self.result_dir,folder);self.status.set(f"已保存 {len(saved)} 个校准视野")
+    def algorithm_center(self):
+        from .algorithm_center_ui import open_center
+        return open_center(self.root,self.config(),NAMES)
     def adaptive_lab(self):
         from .source_nuclear import SPECIAL_ASSAYS
         if self.assay in ("puncta_pair","tandem"):
