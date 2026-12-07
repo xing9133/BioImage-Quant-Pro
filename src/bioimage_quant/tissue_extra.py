@@ -7,7 +7,7 @@ from .cell_assays import _region,_metrics,checked_labels,AssayOutput
 from .core import Parameters
 from .segmentation import separate
 
-def stain(rgb,assay,hue_low,hue_high,saturation_min=.25,tissue_od_threshold=.12,min_area=5,watershed=False,seed_distance=8,pixel_size_um=None,roi=None,exclude=None,corrected_labels=None):
+def stain(rgb,assay,hue_low,hue_high,saturation_min=.25,tissue_od_threshold=.12,min_area=5,watershed=False,seed_distance=8,pixel_size_um=None,roi=None,exclude=None,corrected_labels=None,cell_labels=None,cell_positive_fraction=.2):
     od=optical_density(rgb)
     if assay not in ("masson","sirius_red","nissl","sa_beta_gal"):raise ValueError("Unknown stain")
     if type(hue_low) is not int or type(hue_high) is not int or not 0<=hue_low<=179 or not 0<=hue_high<=179 or not 0<=saturation_min<=1 or not math.isfinite(tissue_od_threshold) or tissue_od_threshold<=0:raise ValueError("Invalid HSV/OD settings")
@@ -25,10 +25,24 @@ def stain(rgb,assay,hue_low,hue_high,saturation_min=.25,tissue_od_threshold=.12,
         if pixel_size_um is not None:m["candidate_density_per_mm2"]=len(rows)*1e6/(int(tissue.sum())*pixel_size_um**2)
     warnings=["HSV color candidates; calibrate thresholds with stain and acquisition controls. Tissue mask based on OD; exclude artifacts and background, inspect mask. Area fraction is relative to eligible stained tissue."]
     if assay=="nissl":warnings.append("Nissl-positive connected objects are not verified neurons; glia, overlapping cells and background can affect counts.")
-    if assay=="sa_beta_gal":warnings.append("Blue area fraction is not the percentage of senescent cells; cell-specific classification requires independent cell labels and validation.")
+    extra={"roi":tissue,"analysis_region":region}
+    if assay=="sa_beta_gal":
+        warnings.append("Blue area is not a senescent cell rate. Cell positivity uses supplied complete masks; SA-beta-gal alone does not prove senescence.")
+        if cell_labels is not None:
+            from .organelle import _cells
+            from skimage.measure import regionprops
+            if not 0<cell_positive_fraction<=1:raise ValueError("Cell positive fraction must be in (0,1]")
+            cells=_cells(cell_labels,region);per=[]
+            for prop in regionprops(cells):
+                sl=prop.slice;mask=cells[sl]==prop.label;fraction=float(np.mean(labels[sl][mask]>0))
+                per.append({"cell_label":int(prop.label),"blue_area_fraction":fraction,"positive":fraction>=cell_positive_fraction})
+            n=len(per);pos=sum(r["positive"] for r in per)
+            m.update(supplied_cell_count=n,blue_positive_cell_count=pos,blue_positive_cell_percent=100*pos/n if n else None)
+            extra.update(cell_labels=cells,per_cell=per)
+    elif cell_labels is not None:raise ValueError("Cell classification only supported for SA-beta-gal")
     if assay=="sirius_red":warnings.append("Brightfield red area only; polarized-light fiber orientation and collagen type/maturity are not inferred.")
     if assay=="masson":warnings.append("Default blue hue targets blue-collagen protocol; green-collagen variants require recalibrated hue limits.")
-    return AssayOutput(labels,rows,m,{"assay":assay,"hue_low":hue_low,"hue_high":hue_high,"saturation_min":saturation_min,"tissue_od_threshold":tissue_od_threshold,"parameters":p.__dict__,"roi":list(roi)},warnings,{"roi":tissue,"analysis_region":region})
+    return AssayOutput(labels,rows,m,{"assay":assay,"hue_low":hue_low,"hue_high":hue_high,"saturation_min":saturation_min,"tissue_od_threshold":tissue_od_threshold,"parameters":p.__dict__,"roi":list(roi),"cell_positive_fraction":cell_positive_fraction if cell_labels is not None else None},warnings,extra)
 
 def ttc(rgb,hemispheres,pale_red_excess_max=.12,min_brightness=.45,pixel_size_um=None,section_interval_mm=None,roi=None,exclude=None,corrected_labels=None):
     optical_density(rgb)

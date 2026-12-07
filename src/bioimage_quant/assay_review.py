@@ -23,7 +23,7 @@ def label_hash(a):
 
 def save_correction(folder,labels,reviewer):
     folder=Path(folder);r=baseline(folder)
-    if r["assay"] in ("probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job; painting derived labels is not supported")
+    if r["assay"] in ("live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job; painting derived labels is not supported")
     if not isinstance(reviewer,str) or not reviewer.strip():raise ValueError("Reviewer ID required")
     region=tifffile.imread(folder/"roi.tif")>0
     names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
@@ -66,7 +66,7 @@ def open_editor(parent,folder):
     from tkinter import ttk,messagebox,simpledialog
     from .assay_runner import load_plane,load_rgb_local,visualize
     folder=Path(folder);r=baseline(folder)
-    if r["assay"] in ("probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job")
+    if r["assay"] in ("live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job")
     region=tifffile.imread(folder/"roi.tif")>0
     names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
     labels={n:tifffile.imread(folder/(n+".tif")).astype(np.int32) for n in names}
@@ -76,7 +76,7 @@ def open_editor(parent,folder):
         src=r["sources"][key]
         return (load_rgb_local(src["path"]) if rgb else load_plane(src["path"],src.get("channel")))[0]
     images={n:source_image("later" if n=="later_labels" else "image") for n in names}
-    signal=source_image("signal") if r["assay"] in ("edu","if","tandem") else None
+    signal=source_image("signal") if r["assay"] in ("edu","if","tandem","tunel") else None
     markers={k:source_image(k) for k in r["sources"] if k.startswith("marker_")}
     win=tk.Toplevel(parent);win.title("人工复核 | "+r["assay"]);win.geometry("1050x760")
     layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False);marker=tk.StringVar(value="Primary")

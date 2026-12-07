@@ -8,10 +8,12 @@ from .assay_runner import run_job
 from .assay_review import open_editor
 
 DEFAULTS={
+"tunel":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"background":0.,"min_area":20,"pixel_size_um":None},
+"live_dead":{"live_threshold":100,"dead_threshold":100,"positive_fraction":.2},
 "masson":{"hue_low":90,"hue_high":135,"saturation_min":.25,"tissue_od_threshold":.12,"min_area":5,"pixel_size_um":None},
 "sirius_red":{"hue_low":165,"hue_high":12,"saturation_min":.25,"tissue_od_threshold":.12,"min_area":5,"pixel_size_um":None},
 "nissl":{"hue_low":120,"hue_high":165,"saturation_min":.25,"tissue_od_threshold":.12,"min_area":20,"watershed":True,"seed_distance":8,"pixel_size_um":None},
-"sa_beta_gal":{"hue_low":80,"hue_high":135,"saturation_min":.25,"tissue_od_threshold":.12,"min_area":5,"pixel_size_um":None},
+"sa_beta_gal":{"hue_low":80,"hue_high":135,"saturation_min":.25,"tissue_od_threshold":.12,"min_area":5,"pixel_size_um":None,"cell_positive_fraction":.2},
 "ttc":{"pale_red_excess_max":.12,"min_brightness":.45,"pixel_size_um":None,"section_interval_mm":None},
 "tandem":{"red_threshold":100,"green_threshold":100,"min_overlap_fraction":.3,"min_area":3,"pixel_size_um":None},
 "mitochondria":{"threshold":100,"background":0.,"min_area":5,"pixel_size_um":None},
@@ -48,7 +50,8 @@ def open_dialog(parent):
     events=queue.Queue();busy=[False]
     def template():
         case={"group":"G1","replicate":"R1","field":"1","image":"REPLACE_WITH_LOCAL_PATH"}
-        if assay.get() in ("edu","if","coloc","ratio_image","tandem"):case["signal"]="REPLACE_WITH_SIGNAL_CHANNEL"
+        if assay.get() in ("edu","if","coloc","ratio_image","tandem","tunel","live_dead"):case["signal"]="REPLACE_WITH_SIGNAL_CHANNEL"
+        if assay.get()=="live_dead":case["cells"]="REPLACE_WITH_INDEPENDENT_CELL_LABELS"
         if assay.get()=="ttc":case["hemispheres"]="REPLACE_WITH_HEMISPHERE_MASK_0_1_2"
         if assay.get()=="if_multi":case.update(marker_MarkerA="REPLACE_WITH_MARKER_A",marker_MarkerB="REPLACE_WITH_MARKER_B")
         if assay.get()=="amyloid_spatial":case.update(marker_IBA1="REPLACE_WITH_IBA1",marker_CD68="REPLACE_WITH_CD68")
