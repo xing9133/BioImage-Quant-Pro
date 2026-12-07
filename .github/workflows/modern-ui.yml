@@ -32,6 +32,11 @@ on:
       - 'src/bioimage_quant/algorithm_center_ui.py'
       - 'src/bioimage_quant/algorithm_compare.py'
       - 'src/bioimage_quant/algorithm_compare_ui.py'
+      - 'src/bioimage_quant/optimization_tasks.py'
+      - 'src/bioimage_quant/optimization_hub_ui.py'
+      - 'src/bioimage_quant/validation_catalog.py'
+      - 'src/bioimage_quant/validation_campaign.py'
+      - 'tests/test_optimization_hub_gui.py'
       - 'tests/test_algorithm_compare_gui.py'
       - 'tests/test_algorithm_center_gui.py'
       - 'tests/test_modern_ui.py'
@@ -52,7 +57,7 @@ jobs:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y python3-tk xvfb xauth fonts-noto-cjk
       - run: python -m pip install -e ".[test]"
-      - run: xvfb-run -a -s "-screen 0 1600x1000x24" python -m pytest -q tests/test_modern_ui.py tests/test_algorithm_center_gui.py tests/test_algorithm_compare_gui.py
+      - run: xvfb-run -a -s "-screen 0 1600x1000x24" python -m pytest -q tests/test_modern_ui.py tests/test_algorithm_center_gui.py tests/test_algorithm_compare_gui.py tests/test_optimization_hub_gui.py
       - run: xvfb-run -a -s "-screen 0 1600x1000x24" python scripts/modern_screenshot.py modern-workbench.png
       - uses: actions/upload-artifact@v4
         with:
