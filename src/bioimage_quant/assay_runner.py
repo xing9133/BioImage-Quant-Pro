@@ -80,6 +80,8 @@ def methods(assay,effective):
 def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=False):
     config=dict(settings);source={}
     plugin=config.pop("source_plugin",None)
+    pair_plugins=config.pop("pair_sources",None)
+    if pair_plugins is not None and (assay!="puncta_pair" or not allow_custom_source or plugin is not None):raise ValueError("Explicit paired custom-source authorization required")
     from .source_nuclear import SOURCE_ASSAYS,NUCLEAR_ASSAYS
     if plugin is not None and (not allow_custom_source or assay not in SOURCE_ASSAYS):raise ValueError("Custom source requires explicit authorization and supported assay")
     if "candidate_labels" in config:raise ValueError("Candidate labels must come from registered source")
@@ -211,7 +213,17 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         if set(config)&{"labels_a","labels_b"}:raise ValueError("Supply label paths in case, not inline settings")
         image=read("image");signal=read("signal")
         la=read("labels_a") if case.get("labels_a") else None;lb=read("labels_b") if case.get("labels_b") else None
+        if pair_plugins is not None:
+            if la is not None or lb is not None:raise ValueError("Choose registered sources or supplied labels, not both")
+            from .pair_sources import predict_pair
+            from .cell_assays import _region
+            region,_=_region(image.shape,config.get("roi"),exclude)
+            la,lb,entries=predict_pair(settings,image,signal,region)
         result=puncta_pair(image,signal,labels_a=la,labels_b=lb,**config)
+        if pair_plugins is not None:
+            result.effective["custom_source"]={ch:{"id":pair_plugins[ch]["id"],"source_sha256":entries[ch]["source_sha256"],"image_id":entries[ch]["image_id"]} for ch in ("a","b")}
+            result.extra["custom_source_snapshot"]=entries
+            result.warnings.append("Separate registered puncta sources; pair-level validation is separate and required for scientific use.")
     elif assay=="neurite":
         image=read("image")
         if plugin is not None:
@@ -325,7 +337,7 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
         elif k in ("per_cell","branches","sholl","sholl_curve","box_metrics",plaque_rings","pairs","channel_b_objects"):table_csv(out/(k+".csv"),v)
         else:write_json(out/(k+".json"),native(v))
-    report={"schema":1,"assay":assay,"algorithm":("custom-source-"+plugin["id"] if plugin is not None else assay+"-cpu-v1"),"software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":native(result.effective),"metrics":native(result.metrics),"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
+    report={"schema":1,"assay":assay,"algorithm":("custom-source-"+plugin["id"] if plugin is not None else "paired-custom-source-v1" if pair_plugins is not None else assay+"-cpu-v1"),"software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":native(result.effective),"metrics":native(result.metrics),"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
     method=methods(assay,result.effective)
     if correction is not None:
         report["baseline_manifest_sha256"]=correction["baseline_sha256"]
@@ -343,6 +355,10 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
         if not allow_custom_source:raise ValueError("Explicit custom-source authorization required")
         from .source_registry import for_job
         for_job(assay,settings)
+    if settings.get("pair_sources") is not None:
+        if assay!="puncta_pair" or settings.get("source_plugin") is not None or not allow_custom_source:raise ValueError("Explicit paired custom-source authorization required")
+        from .pair_sources import resolve_sources
+        resolve_sources(settings)
     keys=set();reps={};paths=set()
     for c in cases:
         for k in ("group","replicate","field","image"):

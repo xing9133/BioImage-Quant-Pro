@@ -147,3 +147,5 @@ V0.9.16: MAP2/TUJ1 neurite network and single-channel PSD95/Synaptophysin/C1q/LC
 Neurite/spot synthetic native 16-bit regression and real Docker smoke: dim branch recovery, touching distinct spot instances and raw integral unchanged, registration and rollback. Not biological validation.
 
 V0.9.17 paired puncta: separate centroid pairing and bidirectional object/pixel overlap, nearest-neighbor distance, density, optional independently supplied channel instance masks. No package.
+
+Paired source workflow: select two registered puncta algorithms independently, export batch job, explicit offline execution, separate independent test CSV with mask_a/mask_b; pair identity F1 and overlap-membership F1, percentage-point errors, raw hashes. No automatic paired-source tuning/promotion.

@@ -369,6 +369,11 @@ class Workbench:
             from .source_registry import for_job
             entry=for_job(d["assay"],d["settings"])
             if not messagebox.askyesno("自定义源码引擎","使用本地已审核候选："+entry["name"]+"。将在可信Docker容器执行候选代码，不调用外部AI。仅在隔离测试环境使用；是否继续？",parent=self.root):return
+        if d["settings"].get("pair_sources") is not None:
+            from .pair_sources import resolve_sources
+            entries=resolve_sources(d["settings"])
+            if not messagebox.askyesno("双通道自定义算法","分别使用 "+entries["a"]["name"]+" / "+entries["b"]["name"]+"，在可信 Docker 中运行，不调用AI；须另行验证配对准确性。继续？",parent=self.root):return
+            custom=True
         self.busy=True;self.progress.set(0);self.status.set("正在 CPU 分析…")
         self.running_signature=json.dumps(d["settings"],sort_keys=True,allow_nan=False)
         for b in self.work_buttons:b.state(["disabled"])
@@ -417,7 +422,10 @@ class Workbench:
             saved=capture_batch(self.result_dir,folder);self.status.set(f"已保存 {len(saved)} 个校准视野")
     def adaptive_lab(self):
         from .source_nuclear import SPECIAL_ASSAYS
-        if self.assay in SPECIAL_ASSAYS:
+        if self.assay=="puncta_pair":
+            from .pair_ui import open_pair_studio
+            open_pair_studio(self.root,self.config())
+        elif self.assay in SPECIAL_ASSAYS:
             from .source_studio_ui import open_source_studio
             open_source_studio(self.root,self.config())
         else:
