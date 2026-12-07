@@ -117,3 +117,5 @@ Automatic source iteration GUI with explicit consent, progress and cooperative s
 Source Studio budget is user-configurable: positive total candidate count, optional total soft deadline (0 in UI = none), request timeout 1–1800s, targets and early-stop switch. Default GUI 5 candidates, 20 min. Own Codex login or official OpenAI/DeepSeek API key (memory-only) for source generation and revision. Provider/model compatibility and quota require live user testing. No packaging.
 
 V0.9.10: registered reviewed custom source entry, independent test non-degradation/improvement gate, content hash and runtime/scale/filter checks, explicit batch authorization, immutable source snapshot, baseline task rollback. Transwell/colony only. No automatic activation or EXE package.
+
+Source Studio registration/export/rollback buttons and explicit GUI custom-source execution confirmation; actual Docker registration and batch smoke on synthetic data with mocked advisor. No package.

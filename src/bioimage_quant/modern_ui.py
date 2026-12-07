@@ -363,12 +363,17 @@ class Workbench:
             self.pan[0]+=event.x-self.drag[0];self.pan[1]+=event.y-self.drag[1]
             self.drag=(event.x,event.y);self.render()
     def start(self,d,out,kind,review_root=None):
+        custom=d["settings"].get("source_plugin") is not None
+        if custom:
+            from .source_registry import for_job
+            entry=for_job(d["assay"],d["settings"])
+            if not messagebox.askyesno("自定义源码引擎","使用本地已审核候选："+entry["name"]+"。将在可信Docker容器执行候选代码，不调用外部AI。仅在隔离测试环境使用；是否继续？",parent=self.root):return
         self.busy=True;self.progress.set(0);self.status.set("正在 CPU 分析…")
         self.running_signature=json.dumps(d["settings"],sort_keys=True,allow_nan=False)
         for b in self.work_buttons:b.state(["disabled"])
         def worker():
             try:
-                r,f=run_job(d,out,lambda i,n:self.events.put(("progress",100*i/n)),review_root=review_root)
+                r,f=run_job(d,out,lambda i,n:self.events.put(("progress",100*i/n)),review_root=review_root,allow_custom_source=custom)
                 self.events.put(("done",(kind,out,len(r),len(f))))
             except Exception as e:self.events.put(("error",str(e)))
         threading.Thread(target=worker,daemon=True).start()

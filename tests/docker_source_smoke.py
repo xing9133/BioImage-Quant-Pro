@@ -86,3 +86,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ev["candidate"]["metrics"]["object_f1"]==1
     result={"data":"SYNTHETIC ONLY","advisor":"MOCK","containers":"REAL","history":r["history"],"holdout":ev["candidate"]["metrics"]}
     print("SOURCE_LOOP_E2E_PASS",json.dumps(result))
+
+
+    # Register the independently tested candidate; actual Docker batch and rollback.
+    from bioimage_quant.source_registry import register_source,export_source_job
+    from bioimage_quant.assay_runner import run_job
+    entry=register_source(trial,root/"registry","SYNTHETIC","CI",True)
+    custom=export_source_job(entry,job,root/"custom.json")
+    records,failures=run_job(custom,root/"custom",allow_custom_source=True)
+    assert not failures and len(records)==2 and all(r["metrics"]["object_count"]==1 for r in records)
+    assert (root/"custom/case_00001/custom_source_snapshot.json").is_file()
+    baseline=export_source_job(entry,job,root/"baseline.json","baseline")
+    records,failures=run_job(baseline,root/"baseline")
+    assert not failures and all(r["metrics"]["object_count"]==0 for r in records)
+    print("SOURCE_REGISTRY_BATCH_PASS SYNTHETIC REAL_DOCKER")

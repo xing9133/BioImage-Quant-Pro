@@ -102,6 +102,23 @@ def open_source_studio(parent,job):
         path=filedialog.askdirectory(parent=win,title="选择锁定的源码试验目录")
         if path and messagebox.askyesno("独立测试","使用锁定源码与镜像，仅一次尝试。不要用测试结果继续调参。确认运行？",parent=win):
             work(lambda:(test_source(path),path),"源码独立测试")
+    def register():
+        from .source_registry import register_source
+        trial=filedialog.askdirectory(parent=win,title="选择完成独立测试的源码目录")
+        if not trial:return
+        registry=filedialog.askdirectory(parent=win,title="选择本地源码算法库")
+        if not registry:return
+        name=simpledialog.askstring("算法名称","名称（最多120字符）",parent=win)
+        reviewer=simpledialog.askstring("审核人","审核人（仅本地记录）",parent=win)
+        if not name or not reviewer:return
+        if not messagebox.askyesno("注册候选","确认已经人工审查锁定源码、独立测试报告和逐图误差？注册不等于通用准确性或安全认证。",parent=win):return
+        status.set("已注册本地候选："+str(register_source(trial,registry,name,reviewer,confirmed=True)))
+    def export_version(choice):
+        from .source_registry import export_source_job
+        path=filedialog.askopenfilename(parent=win,title="选择注册源码 JSON",filetypes=[("JSON","*.json")])
+        if not path:return
+        out=filedialog.asksaveasfilename(parent=win,title="另存任务",defaultextension=".json")
+        if out:export_source_job(path,job,out,choice);status.set("已另存任务，请从主工作台打开："+out)
     def safe(fn):
         if state["busy"]:return
         try:fn()
@@ -112,6 +129,9 @@ def open_source_studio(parent,job):
     more=ttk.Frame(win,padding=(10,0,10,8));more.pack(fill="x")
     ttk.Button(more,text="自动源码迭代（用户预算）",command=lambda:safe(iterate)).pack(side="left",padx=3)
     ttk.Button(more,text="停止后续迭代",command=lambda:state["cancel"].set()).pack(side="left",padx=3)
+    registry_bar=ttk.Frame(win,padding=(10,0,10,8));registry_bar.pack(fill="x")
+    for title,fn in (("注册审核后源码",register),("导出自定义算法任务",lambda:export_version("candidate")),("回滚原始算法任务",lambda:export_version("baseline"))):
+        ttk.Button(registry_bar,text=title,command=lambda f=fn:safe(f)).pack(side="left",padx=3)
     def poll():
         try:
             kind,r,err=q.get_nowait()
