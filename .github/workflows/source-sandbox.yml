@@ -7,6 +7,7 @@ on:
       - 'src/bioimage_quant/source_studio.py'
       - 'src/bioimage_quant/source_nuclear.py'
       - 'src/bioimage_quant/source_mito.py'
+      - 'tests/mito_source_fixture.py'
       - 'tests/nuclear_source_fixture.py'
       - 'src/bioimage_quant/source_loop.py'
       - 'src/bioimage_quant/source_registry.py'

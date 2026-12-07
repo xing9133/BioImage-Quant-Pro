@@ -22,7 +22,9 @@ def segment(rgb, eligible):
 """
 TOPOLOGY_METRICS=("cldice","absolute_skeleton_length_error_px","absolute_branch_count_error","absolute_junction_count_error","absolute_footprint_error_px2")
 def mito_labels(labels,min_area=1):
-    return compact(ndi.label(np.asarray(labels)>0,structure=np.ones((3,3),bool))[0],min_area)
+    a=np.asarray(labels)
+    if a.ndim!=2 or not a.size or a.dtype.kind not in "iub" or np.any(a<0) or a.max()>2147483647:raise ValueError("Invalid mitochondrial foreground labels")
+    return compact(ndi.label(a>0,structure=np.ones((3,3),bool))[0],min_area)
 def mito_baseline(image,region,settings):
     if settings.get("watershed",False):raise ValueError("Mitochondrial networks do not use watershed")
     p=Parameters(min_area=settings.get("min_area",5),pixel_size_um=settings.get("pixel_size_um"))

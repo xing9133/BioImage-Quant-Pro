@@ -27,7 +27,7 @@ def register_source(trial,registry,name,reviewer,confirmed=False):
     src=(trial/"candidate.py").read_bytes();info=inspect_source(src.decode("utf-8"))
     evraw=(trial/"source_evaluation.json").read_bytes();ev=json.loads(evraw)
     if info["source_sha256"]!=lock["source_sha256"] or ev["source_sha256"]!=lock["source_sha256"] or ev["lock_sha256"]!=digest(raw) or ev["image_id"]!=lock["image_id"] or ev["status"]!="review_required":raise ValueError("Evaluation does not match source lock")
-    if not nondegrading(ev["candidate"],ev["baseline"]) or rank(ev["candidate"])<=rank(ev["baseline"]):raise ValueError("Independent test must show improvement with no degradation of the three metrics")
+    if not nondegrading(ev["candidate"],ev["baseline"]) or rank(ev["candidate"])<=rank(ev["baseline"]):raise ValueError("Independent test must show improvement with no degradation of the assay metrics")
     if not nondegrading(lock["candidate"],lock["baseline"]):raise ValueError("Calibration did not meet non-degradation gate")
     job=lock["job"]
     from .source_nuclear import SOURCE_ASSAYS

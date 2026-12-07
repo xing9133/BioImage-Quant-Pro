@@ -176,7 +176,10 @@ def open_source_studio(parent,job):
                     editor.delete("1.0","end");editor.insert("1.0",(Path(out)/"candidate.py").read_text(encoding="utf-8"))
                     state["reason"]="Locked candidate; independent test and review required"
             else:
-                m,out=r;status.set("F1 基线 %.3f → 候选 %.3f；%s；%s"%(m["baseline"]["metrics"]["object_f1"],m["candidate"]["metrics"]["object_f1"],m["status"],out))
+                m,out=r;b=m["baseline"]["metrics"];c=m["candidate"]["metrics"]
+                msg="F1 基线 %.3f → 候选 %.3f"%(b["object_f1"],c["object_f1"])
+                if "cldice" in c:msg+="；clDice %.3f → %.3f；长度绝对误差 %.2f → %.2f px"%(b["cldice"],c["cldice"],b["absolute_skeleton_length_error_px"],c["absolute_skeleton_length_error_px"])
+                status.set(msg+"；"+m["status"]+"；"+out)
         except queue.Empty:pass
         win.after(100,poll)
     def close():

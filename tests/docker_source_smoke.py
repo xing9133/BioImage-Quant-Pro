@@ -119,3 +119,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all(r["metrics"]["nuclear_count"]==2 and r["metrics"]["positive_nuclear_percent"]==50 for r in records)
     assert records[0]["metrics"]["nuclear_mfi_raw"]==21100
     print("NUCLEAR_UINT16_SOURCE_PASS SYNTHETIC REAL_DOCKER")
+
+
+# MitoTracker native network segmentation, real container / synthetic signal.
+from mito_source_fixture import make_mito_job,MITO_SOURCE
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp);job,csv=make_mito_job(root)
+    work=root/"candidate";create_workspace(work,MITO_SOURCE,assay="mitochondria")
+    trial=root/"mito";c=calibrate_source(job,csv,work,trial,image)
+    ev=test_source(trial)
+    assert ev["candidate"]["metrics"]["cldice"]==1
+    entry=register_source(trial,root/"registry","Network","CI",True)
+    custom=export_source_job(entry,job,root/"custom.json")
+    rec,fail=run_job(custom,root/"output",allow_custom_source=True)
+    assert not fail and len(rec)==2 and rec[0]["metrics"]["mitochondrial_footprint_px2"]==390
+    base=export_source_job(entry,job,root/"base.json","baseline")
+    old,fail=run_job(base,root/"base")
+    assert not fail and old[0]["metrics"]["total_skeleton_length_px"]<rec[0]["metrics"]["total_skeleton_length_px"]
+    assert old[0]["metrics"]["field_intden_raw"]==rec[0]["metrics"]["field_intden_raw"]
+    print("MITO_NETWORK_SOURCE_PASS",json.dumps({"data":"SYNTHETIC","container":"REAL","baseline":ev["baseline"]["metrics"],"candidate":ev["candidate"]["metrics"],"baseline_length_px":old[0]["metrics"]["total_skeleton_length_px"],"candidate_length_px":rec[0]["metrics"]["total_skeleton_length_px"],"raw_integral":rec[0]["metrics"]["field_intden_raw"]}))
