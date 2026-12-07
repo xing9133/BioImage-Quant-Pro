@@ -8,7 +8,7 @@ from .assay_runner import run_job
 from .assay_review import open_editor
 
 DEFAULTS={
-"puncta_pair":{"threshold_a":100,"threshold_b":100,"max_distance_px":5.,"min_area":3,"pixel_size_um":None},
+"puncta_pair":{"threshold_a":100,"threshold_b":100,"max_distance_px":5.,"min_overlap_fraction":.1,"min_area":3,"pixel_size_um":None},
 "neurite":{"threshold":100,"min_area":5,"pixel_size_um":None},
 "tunel":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"background":0.,"min_area":20,"pixel_size_um":None},
 "live_dead":{"live_threshold":100,"dead_threshold":100,"positive_fraction":.2},

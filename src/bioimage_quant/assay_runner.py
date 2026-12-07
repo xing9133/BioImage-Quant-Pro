@@ -208,7 +208,10 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         image=read("image",True);hemi=read("hemispheres");result=ttc(image,hemi,corrected_labels=overrides.get("labels"),**config)
     elif assay=="puncta_pair":
         if correction is not None:raise ValueError("Review both channel thresholds or separate masks")
-        image=read("image");signal=read("signal");result=puncta_pair(image,signal,**config)
+        if set(config)&{"labels_a","labels_b"}:raise ValueError("Supply label paths in case, not inline settings")
+        image=read("image");signal=read("signal")
+        la=read("labels_a") if case.get("labels_a") else None;lb=read("labels_b") if case.get("labels_b") else None
+        result=puncta_pair(image,signal,labels_a=la,labels_b=lb,**config)
     elif assay=="neurite":
         image=read("image")
         if plugin is not None:
@@ -320,7 +323,7 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         if isinstance(v,np.ndarray):
             if k.endswith("overlay"):Image.fromarray(v).save(out/(k+".png"))
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
-        elif k in ("per_cell","branches","sholl","sholl_curve","box_metrics","plaque_rings","pairs"):table_csv(out/(k+".csv"),v)
+        elif k in ("per_cell","branches","sholl","sholl_curve","box_metrics",plaque_rings","pairs","channel_b_objects"):table_csv(out/(k+".csv"),v)
         else:write_json(out/(k+".json"),native(v))
     report={"schema":1,"assay":assay,"algorithm":("custom-source-"+plugin["id"] if plugin is not None else assay+"-cpu-v1"),"software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":native(result.effective),"metrics":native(result.metrics),"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
     method=methods(assay,result.effective)

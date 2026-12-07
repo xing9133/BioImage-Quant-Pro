@@ -21,7 +21,7 @@ CATEGORIES=[
 ("免疫荧光",[("if","荧光强度与阳性率"),("if_multi","多标志物联合分析"),("coloc","双通道共定位"),("nc","核质比 · 已有掩膜"),("nc_auto","核质比 · 候选分割")]),
 ("组织与脂质",[("masson","Masson 胶原"),("sirius_red","Sirius Red 胶原"),("nissl","Nissl 尼氏染色"),("ttc","TTC 梗死面积 / 体积"),("sa_beta_gal","SA-β-gal 蓝染面积"),("ihc","IHC 免疫组化"),("ihc_hscore","IHC H-score"),("oil_red_o","Oil Red O"),("bodipy","BODIPY 脂滴"),("filipin","Filipin 胆固醇")]),
 ("细胞器与功能探针",[("probe_intensity","ROS / 单通道功能探针"),("mitochondria","MitoTracker · 线粒体网络"),("ratio_image","JC-1 / 双通道比值"),("puncta","LC3 / 细胞器斑点"),("tandem","双荧光 LC3 / mito-QC")]),
-("神经科学",[("puncta_pair","PSD95 / 突触斑点配对"),("neurite","MAP2 / 神经突起骨架"),("microglia","小胶质细胞形态"),("abeta","Aβ 斑块"),("amyloid_spatial","Aβ / IBA1 / CD68"),("golgi","高尔基染色")])]
+("神经科学",[("puncta_pair","PSD95 / C1q 斑点关联"),("neurite","MAP2 / 神经突起骨架"),("microglia","小胶质细胞形态"),("abeta","Aβ 斑块"),("amyloid_spatial","Aβ / IBA1 / CD68"),("golgi","高尔基染色")])]
 NAMES={key:label for _,items in CATEGORIES for key,label in items}
 RGB={"masson","sirius_red","nissl","ttc","sa_beta_gal","transwell","colony","ihc","ihc_hscore","oil_red_o"}
 NO_REVIEW={"puncta_pair","live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"}

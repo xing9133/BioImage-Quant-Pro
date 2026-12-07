@@ -145,3 +145,5 @@ Synthetic IBA1 regression: wrong process ownership despite identical union mask,
 V0.9.16: MAP2/TUJ1 neurite network and single-channel PSD95/Synaptophysin/C1q/LC3 puncta candidate source optimization. Native 8/16-bit planes, separate network vs instance filters, topology and puncta area/raw integrated intensity error gate. No package.
 
 Neurite/spot synthetic native 16-bit regression and real Docker smoke: dim branch recovery, touching distinct spot instances and raw integral unchanged, registration and rollback. Not biological validation.
+
+V0.9.17 paired puncta: separate centroid pairing and bidirectional object/pixel overlap, nearest-neighbor distance, density, optional independently supplied channel instance masks. No package.
