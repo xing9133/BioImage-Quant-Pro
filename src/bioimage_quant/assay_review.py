@@ -71,12 +71,12 @@ def open_editor(parent,folder):
     names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
     labels={n:tifffile.imread(folder/(n+".tif")).astype(np.int32) for n in names}
     orig={n:a.copy() for n,a in labels.items()}
-    rgb=r["assay"] in ("transwell","colony","ihc","oil_red_o")
+    rgb=r["assay"] in ("transwell","colony","ihc","oil_red_o","masson","sirius_red","nissl","ttc","sa_beta_gal")
     def source_image(key):
         src=r["sources"][key]
         return (load_rgb_local(src["path"]) if rgb else load_plane(src["path"],src.get("channel")))[0]
     images={n:source_image("later" if n=="later_labels" else "image") for n in names}
-    signal=source_image("signal") if r["assay"] in ("edu","if") else None
+    signal=source_image("signal") if r["assay"] in ("edu","if","tandem") else None
     markers={k:source_image(k) for k in r["sources"] if k.startswith("marker_")}
     win=tk.Toplevel(parent);win.title("人工复核 | "+r["assay"]);win.geometry("1050x760")
     layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False);marker=tk.StringVar(value="Primary")

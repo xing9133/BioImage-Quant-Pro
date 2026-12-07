@@ -87,3 +87,5 @@ ImageJ real 50-image comparison passed (run 47669406402). Region/object matching
 V0.9.3 adds 3 organelle/probe workbench modes: mitochondria (MitoTracker/TOM20 signal footprint, skeleton, branches and shape), puncta (LC3/lysosome etc candidate objects), ratio_image (JC-1 red/green corrected sums). Native channels, optional explicit cell masks, CPU, batch/review for mitochondrial/puncta labels. Ratio review requires ROI or cell-mask changes. Synthetic geometry tests only; no real MiNA cross-check yet. See docs/organelle.md.
 
 V0.9.3 also adds a generic single-channel functional probe ROI/cell intensity mode (MFI independent of threshold), and records named ratio direction presets JC-1 red/green, C11-BODIPY green/red, mt-Keima acidic/neutral excitation or custom. No automatic channel detection or biological specificity inference.
+
+V0.9.4: Masson, brightfield Sirius red, Nissl candidate objects, SA-beta-gal area, TTC with supplied hemisphere masks and calibrated section-series volumes, tandem LC3/mito-QC red-anchored puncta classification. All candidate estimates, no new real biological validation. See docs/tissue-tandem.md.

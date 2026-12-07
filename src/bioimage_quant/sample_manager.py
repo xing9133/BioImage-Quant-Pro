@@ -5,9 +5,9 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
 
 def columns(assay,settings):
-    required={"ratio_image":["signal"],"edu":["signal"],"if":["signal"],"coloc":["signal"],"scratch_pair":["later"],"nc":["nuclei","cells"],"nc_auto":["nuclei","cell_marker"],"ihc_hscore":["cells"],"amyloid_spatial":["marker_IBA1","marker_CD68"]}.get(assay,[])
+    required={"ttc":["hemispheres"],"tandem":["signal"],"ratio_image":["signal"],"edu":["signal"],"if":["signal"],"coloc":["signal"],"scratch_pair":["later"],"nc":["nuclei","cells"],"nc_auto":["nuclei","cell_marker"],"ihc_hscore":["cells"],"amyloid_spatial":["marker_IBA1","marker_CD68"]}.get(assay,[])
     if assay=="if_multi":required=["marker_"+k for k in settings["marker_settings"]]
-    optional={"probe_intensity":["cells"],"mitochondria":["cells"],"puncta":["cells"],"ratio_image":["cells"],"microglia":["soma"],"bodipy":["cells"],"filipin":["cells"],"amyloid_spatial":["cells"]}.get(assay,[])
+    optional={"tandem":["cells"],"probe_intensity":["cells"],"mitochondria":["cells"],"puncta":["cells"],"ratio_image":["cells"],"microglia":["soma"],"bodipy":["cells"],"filipin":["cells"],"amyloid_spatial":["cells"]}.get(assay,[])
     return ["image",*required],[*optional,"exclude"]
 
 def validate(cases,assay,settings):
@@ -46,7 +46,7 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
     state={"rows":copy.deepcopy(initial)}
     req,opt=columns(assay,settings)
     keys=["group","replicate","field",*req,*opt]+(["elapsed_hours"] if assay=="scratch_pair" else [])
-    names={"group":"分组","replicate":"生物学重复","field":"视野","image":"原图 / 主通道","signal":"对应信号","later":"后续时间点","nuclei":"细胞核","cells":"细胞标签","cell_marker":"细胞体信号","exclude":"排除掩膜","soma":"胞体标签","elapsed_hours":"间隔（h）"}
+    names={"hemispheres":"半球标签 (1患侧/2对侧)","group":"分组","replicate":"生物学重复","field":"视野","image":"原图 / 主通道","signal":"对应信号","later":"后续时间点","nuclei":"细胞核","cells":"细胞标签","cell_marker":"细胞体信号","exclude":"排除掩膜","soma":"胞体标签","elapsed_hours":"间隔（h）"}
     header=ttk.Frame(win,padding=14);header.pack(fill="x")
     ttk.Label(header,text="样本与通道配对",style="Title.TLabel").pack(anchor="w")
     ttk.Label(header,text="按独立生物学重复导入。选中行后分配通道，并逐行核对对应关系。").pack(anchor="w",pady=5)
