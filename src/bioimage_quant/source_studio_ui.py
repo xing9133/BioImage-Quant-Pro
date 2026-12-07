@@ -113,6 +113,14 @@ def open_source_studio(parent,job):
         path=filedialog.askdirectory(parent=win,title="选择锁定的源码试验目录")
         if path and messagebox.askyesno("独立测试","使用锁定源码与镜像，仅一次尝试。不要用测试结果继续调参。确认运行？",parent=win):
             work(lambda:(test_source(path),path),"源码独立测试")
+    def feedback_csv():
+        from .feedback_library import export_reference
+        lib=filedialog.askdirectory(parent=win,title="选择人工校正校准库")
+        if not lib:return
+        test=filedialog.askopenfilename(parent=win,title="选择独立人工参考CSV（仅test行）",filetypes=[("CSV","*.csv")])
+        if not test:return
+        out=filedialog.asksaveasfilename(parent=win,defaultextension=".csv")
+        if out:status.set("已生成校准/独立测试CSV，共 %d 个视野：%s"%(export_reference(job,lib,test,out),out))
     def register():
         from .source_registry import register_source
         trial=filedialog.askdirectory(parent=win,title="选择完成独立测试的源码目录")
@@ -141,7 +149,7 @@ def open_source_studio(parent,job):
     ttk.Button(more,text="自动源码迭代（用户预算）",command=lambda:safe(iterate)).pack(side="left",padx=3)
     ttk.Button(more,text="停止后续迭代",command=lambda:state["cancel"].set()).pack(side="left",padx=3)
     registry_bar=ttk.Frame(win,padding=(10,0,10,8));registry_bar.pack(fill="x")
-    for title,fn in (("注册审核后源码",register),("导出自定义算法任务",lambda:export_version("candidate")),("回滚原始算法任务",lambda:export_version("baseline"))):
+    for title,fn in (("生成反馈校准CSV",feedback_csv),("注册审核后源码",register),("导出自定义算法任务",lambda:export_version("candidate")),("回滚原始算法任务",lambda:export_version("baseline"))):
         ttk.Button(registry_bar,text=title,command=lambda f=fn:safe(f)).pack(side="left",padx=3)
     def poll():
         try:

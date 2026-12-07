@@ -175,6 +175,7 @@ class Workbench:
         self.button(params,"结果仪表盘",self.dashboard).grid(row=5,column=0,sticky="ew",pady=(4,0))
         self.button(params,"参考掩膜误差分析",self.reference_diagnostics).grid(row=6,column=0,sticky="ew",pady=(4,0))
         self.button(params,"AI 算法实验室",self.adaptive_lab).grid(row=7,column=0,sticky="ew",pady=(4,0))
+        self.button(params,"人工校正反馈入库",self.capture_feedback).grid(row=8,column=0,sticky="ew",pady=(4,0))
         foot=ttk.Frame(main);foot.grid(row=3,column=0,sticky="ew",pady=(10,0));foot.columnconfigure(0,weight=1)
         ttk.Label(foot,textvariable=self.status,wraplength=760).grid(row=0,column=0,sticky="w")
         ttk.Progressbar(foot,variable=self.progress,maximum=100,length=160).grid(row=0,column=1,sticky="e")
@@ -408,6 +409,12 @@ class Workbench:
             # Explicit None overrides an imported global ROI for this case.
             c["roi"]=box;self.result_dir=None;self.output_map={};self.preview_dir=None;self.refresh();self.status.set("ROI已修改 · 必须重新预览和分析")
         open_roi(self.root,image,c.get("roi",self.config()["settings"].get("roi")),apply)
+    def capture_feedback(self):
+        if not self.result_dir:raise ValueError("请先载入已完成全批人工复核的原始分析目录")
+        from .feedback_library import capture_batch
+        folder=filedialog.askdirectory(parent=self.root,title="选择本地人工校正校准库")
+        if folder and messagebox.askyesno("校正反馈","保存已确认的校正标签及本地溯源记录，仅用于后续校准，不能当成独立人工参考。继续？",parent=self.root):
+            saved=capture_batch(self.result_dir,folder);self.status.set(f"已保存 {len(saved)} 个校准视野")
     def adaptive_lab(self):
         from .adaptive_ui import open_adaptive
         open_adaptive(self.root,self.config())

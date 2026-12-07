@@ -121,3 +121,5 @@ V0.9.10: registered reviewed custom source entry, independent test non-degradati
 Source Studio registration/export/rollback buttons and explicit GUI custom-source execution confirmation; actual Docker registration and batch smoke on synthetic data with mocked advisor. No package.
 
 Optional automatic visual feedback: after explicit opt-in, send a locally generated raw/overlay/error panel for the worst scored calibration field only. No holdout transmission. Custom HTTPS OpenAI-compatible Base URL for source advisor with explicit destination consent, no redirect/key persistence. User budget unchanged.
+
+V0.9.11: local human-correction feedback library (calibration only), verified mask/ROI/source provenance, combined reference CSV with separately annotated independent test rows. Visual feedback opt-in and custom HTTPS source API. No new package.
