@@ -11,7 +11,8 @@ import numpy as np
 from PIL import Image
 from bioimage_quant.cell_assays import scratch
 
-URLS={n:f"https://data.broadinstitute.org/bbbc/BBBC019/{n}.zip" for n in ("TScratch","SN15")}
+EXPECTED={"TScratch":24,"SN15":54,"Melanoma":20,"Init":28,"HEK293":12,"MDCK":14}
+URLS={n:f"https://data.broadinstitute.org/bbbc/BBBC019/{n}.zip" for n in EXPECTED}
 SETTINGS={"threshold":.03,"window":15,"closing":3,"orientation":"vertical"}
 def pair_members(names):
     from pathlib import PurePosixPath
@@ -47,11 +48,12 @@ def evaluate_zip(name,raw):
                 a,b=int(ref.sum()),int(pred.sum());i=int((ref&pred).sum())
                 rows.append({"image":src,"reference":mask,"shape":list(image.shape),"source_conversion":conversion,"reference_gap_px2":a,"predicted_gap_px2":b,"dice":2*i/(a+b) if a+b else 1.,"iou":i/(a+b-i) if a+b-i else 1.,"area_absolute_error_px2":abs(a-b),"area_relative_error_percent":100*abs(a-b)/a if a else None})
             except Exception as exc:failures.append({"image":src,"error":str(exc)})
-    return {"dataset":name,"sha256":hashlib.sha256(raw).hexdigest(),"expected_pairs":{"TScratch":24,"SN15":54}[name],"paired":len(pairs),"evaluated":len(rows),"archive_members":[n for n in members if "__MACOSX" not in n],"failures":failures,"mean_dice":mean(r["dice"] for r in rows) if rows else None,"median_dice":median(r["dice"] for r in rows) if rows else None,"rows":rows}
+    return {"dataset":name,"sha256":hashlib.sha256(raw).hexdigest(),"expected_pairs":EXPECTED[name],"paired":len(pairs),"evaluated":len(rows),"archive_members":[n for n in members if "__MACOSX" not in n],"failures":failures,"mean_dice":mean(r["dice"] for r in rows) if rows else None,"median_dice":median(r["dice"] for r in rows) if rows else None,"rows":rows}
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--output",default="bbbc019_report.json");p.add_argument("--local-dir");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--output",default="bbbc019_report.json");p.add_argument("--local-dir");p.add_argument("--datasets",nargs="+",choices=tuple(EXPECTED),default=["TScratch","SN15"]);a=p.parse_args()
     sets=[]
-    for name,url in URLS.items():
+    for name in a.datasets:
+        url=URLS[name]
         try:
             if a.local_dir:raw=(Path(a.local_dir)/(name+".zip")).read_bytes()
             else:
