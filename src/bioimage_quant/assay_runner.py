@@ -251,8 +251,8 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
             if Path(case["green_labels"]).resolve() in {Path(case[k]).resolve() for k in ("image","signal")}:
                 raise ValueError("Green label file cannot be the raw signal file")
             green_labels=read("green_labels")
-        result=tandem(image,green,cell_labels=cells,corrected_labels=overrides.get("labels"),corrected_green_labels=green_labels,**config)
-        result.effective["green_label_source"]="external supplied mask" if green_labels is not None else "algorithm"
+        result=tandem(image,green,cell_labels=cells,corrected_labels=overrides.get("labels"),corrected_green_labels=overrides.get("green_labels",green_labels),**config)
+        result.effective["green_label_source"]="reviewed correction" if "green_labels" in overrides else "external supplied mask" if green_labels is not None else "algorithm"
         if green_labels is not None:result.warnings.append("External green labels supplied; independent annotation provenance must be verified. This is not a verified GUI correction.")
     elif assay=="probe_intensity":
         if correction is not None:raise ValueError("Edit ROI or supplied cell masks, not derived intensity labels")
