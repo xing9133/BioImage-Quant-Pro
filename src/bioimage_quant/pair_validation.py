@@ -38,13 +38,24 @@ def relation_scores(ref,pred):
     return out
 
 def validate_job(job,reference_csv,output,allow_custom_source=False,predict=None):
-    if job.get("schema")!=1 or job.get("assay")!="puncta_pair":raise ValueError("Require paired puncta job")
+    if job.get("schema")!=1 or job.get("assay") not in ("puncta_pair","tandem"):raise ValueError("Require paired puncta or tandem job")
+    assay=job["assay"]
+    if assay=="tandem":
+        from .tandem import tandem
+        from .tandem_validation import tandem_class_scores
+        def analyze(a,b,cfg,roi,exclude,la=None,lb=None):
+            return tandem(a,b,**cfg,roi=roi,exclude=exclude,corrected_labels=la,corrected_green_labels=lb)
+        def scores(ref,pred):return tandem_class_scores(ref,pred)["metrics"]
+    else:
+        def analyze(a,b,cfg,roi,exclude,la=None,lb=None):
+            return puncta_pair(a,b,**cfg,roi=roi,exclude=exclude,labels_a=la,labels_b=lb)
+        scores=relation_scores
     settings=job["settings"];custom=settings.get("pair_sources") is not None
     if custom:
         if not allow_custom_source:raise ValueError("Explicit custom-source authorization required")
-        resolve_sources(settings)
+        resolve_sources(settings,assay)
     cfg={k:v for k,v in settings.items() if k not in ("pair_sources","roi")}
-    if set(cfg)&{"labels_a","labels_b","exclude","source_plugin"}:raise ValueError("Invalid inline labels or settings")
+    if set(cfg)&{"labels_a","labels_b","corrected_labels","corrected_green_labels","exclude","source_plugin","cell_labels"}:raise ValueError("Invalid inline labels or settings")
     source=Path(reference_csv);raw=source.read_bytes()
     def key(c):return tuple(c[k] for k in ("group","replicate","field"))
     refs={}
@@ -61,6 +72,8 @@ def validate_job(job,reference_csv,output,allow_custom_source=False,predict=None
         k=key(c);unit=c["replicate"]
         if unit in reps and reps[unit]!=c["group"]:raise ValueError("Repeat crosses groups")
         reps[unit]=c["group"]
+        if assay=="tandem" and (c.get("labels_a") or c.get("labels_b")):raise ValueError("Tandem validation uses registered sources or built-in baseline, not prediction label files")
+        if assay=="tandem" and c.get("green_labels"):raise ValueError("Remove external green labels for independent tandem validation")
         if custom and (c.get("labels_a") or c.get("labels_b")):raise ValueError("Registered source and supplied labels cannot be mixed")
         for q in ("labels_a","labels_b"):
             if c.get(q) and Path(c[q]).resolve() in refs[k]:raise ValueError("Prediction label path must not be a reference label path")
@@ -91,12 +104,15 @@ def validate_job(job,reference_csv,output,allow_custom_source=False,predict=None
             if sha!=h[j]:raise ValueError("Reference changed")
             masks.append(validate_labels(m,region))
         # Reference labels are not filtered by the candidate minimum area.
-        reference=puncta_pair(a,b,**{**cfg,"min_area":1},roi=roi,exclude=exclude,labels_a=masks[0],labels_b=masks[1])
-        baseline=puncta_pair(a,b,**cfg,roi=roi,exclude=exclude)
-        if custom:la,lb,_=predict_pair(settings,a,b,region,predict)
+        reference=analyze(a,b,{**cfg,"min_area":1},roi,exclude,*masks)
+        baseline=analyze(a,b,cfg,roi,exclude)
+        if custom:la,lb,_=predict_pair(settings,a,b,region,predict,assay=assay)
         else:la=read("labels_a") if c.get("labels_a") else None;lb=read("labels_b") if c.get("labels_b") else None
-        candidate=puncta_pair(a,b,**cfg,roi=roi,exclude=exclude,labels_a=la,labels_b=lb)
-        rows.append({"group":k[0],"replicate":k[1],"field":k[2],"baseline":relation_scores(reference,baseline),"candidate":relation_scores(reference,candidate),"input_sha256":h})
+        candidate=analyze(a,b,cfg,roi,exclude,la,lb)
+        row={"group":k[0],"replicate":k[1],"field":k[2],"baseline":scores(reference,baseline),"candidate":scores(reference,candidate),"input_sha256":h}
+        if assay=="tandem":
+            row["confusion"]={mode:tandem_class_scores(reference,result)["confusion"] for mode,result in (("baseline",baseline),("candidate",candidate))}
+        rows.append(row)
     aggregates={}
     for mode in ("baseline","candidate"):
         agg={}
@@ -107,8 +123,8 @@ def validate_job(job,reference_csv,output,allow_custom_source=False,predict=None
                 if v is not None:by.setdefault(r["replicate"],[]).append(v)
             agg[metric]={"mean":mean(mean(v) for v in by.values()) if by else None,"valid_repeats":len(by)}
         aggregates[mode]=agg
-    report={"status":"review_required","reference_csv_sha256":digest(raw),"fields":rows,"aggregate":aggregates,"independent_repeats":len(reps),
-            "limitations":"Reference relations derived from independent instance masks using same fixed distance/overlap definitions, not independently annotated biological contacts. User responsible for previously unseen test data; repeated runs elsewhere cannot be prevented. No automatic tuning/promotion."}
+    report={"status":"review_required","assay":assay,"reference_csv_sha256":digest(raw),"fields":rows,"aggregate":aggregates,"independent_repeats":len(reps),
+            "limitations":"Reference classes/relations derived from independent instance masks under locked overlap rules. No proof of flux or biological contacts. User responsible for previously unseen test data; repeated runs elsewhere cannot be prevented. No automatic tuning/promotion."}
     write_json(out/"pair_evaluation.json",report);return report
 
 def main():
