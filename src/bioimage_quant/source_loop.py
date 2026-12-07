@@ -67,7 +67,7 @@ def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target
     if revise is None:
         from .source_advisor import suggest_source
         def revise(s,feedback,timeout):
-            return suggest_source(problem,consent=True,previous=s,feedback=feedback,timeout=timeout)
+            return suggest_source(problem,consent=True,previous=s,feedback=feedback,timeout=timeout,assay=job["assay"])
     baseline=evaluate_recipe(job,split["calibration"],job["settings"].get("parameters",{}))
     bs=summary(baseline);best=None;eligible=None;history=[];seen=set();failure=None;calls=0
     reason="Initial user-reviewed candidate";stop_reason="round_limit";current=source
@@ -95,7 +95,7 @@ def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target
             failure="duplicate_source";history.append({"round":number,"status":failure,"source_sha256":sha})
             write_json(out/f"round_{number:02d}_result.json",history[-1]);continue
         seen.add(sha)
-        folder=out/f"round_{number:02d}";create_workspace(folder,current,reason)
+        folder=out/f"round_{number:02d}";create_workspace(folder,current,reason,job["assay"])
         try:score=score_source(job,split["calibration"],current,image_id,bounded_predict,folder/"diagnostics")
         except Exception:
             failure="candidate_execution_failed";history.append({"round":number,"status":failure,"source_sha256":sha})

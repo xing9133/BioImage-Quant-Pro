@@ -45,12 +45,14 @@ def inspect_source(source):
     # Syntax/contract only; AST inspection is NOT a security sandbox.
     return {"source_sha256":digest(source.encode("utf-8")),"bytes":len(source.encode("utf-8")),"status":"syntax_checked_not_trusted"}
 
-def create_workspace(folder,source=EXAMPLE,reason=""):
+def create_workspace(folder,source=EXAMPLE,reason="",assay="transwell"):
+    from .source_nuclear import NUCLEAR_ASSAYS,NUCLEAR_CONTRACT,SOURCE_ASSAYS
+    if assay not in SOURCE_ASSAYS:raise ValueError("Unsupported source assay")
     info=inspect_source(source)
     if not isinstance(reason,str) or len(reason)>2000:raise ValueError("Reason too long")
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=False)
     (folder/"candidate.py").write_bytes(source.encode("utf-8"))
-    (folder/"CONTRACT.txt").write_text(CONTRACT,encoding="utf-8")
+    (folder/"CONTRACT.txt").write_text(NUCLEAR_CONTRACT if assay in NUCLEAR_ASSAYS else CONTRACT,encoding="utf-8")
     write_json(folder/"candidate.json",{**info,"reason":reason,"software_version":__version__})
     return info
 

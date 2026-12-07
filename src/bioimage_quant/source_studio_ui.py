@@ -80,7 +80,7 @@ def open_source_studio(parent,job):
         folder=filedialog.askdirectory(parent=win,title="选择候选工作区父目录")
         if folder:
             dest=Path(folder)/datetime.now().strftime("candidate_%Y%m%d_%H%M%S_%f")
-            create_workspace(dest,editor.get("1.0","end-1c"),state["reason"]);status.set("已保存源码快照："+str(dest))
+            create_workspace(dest,editor.get("1.0","end-1c"),state["reason"],job["assay"]);status.set("已保存源码快照："+str(dest))
     def calibration():
         if state["busy"]:return
         folder=filedialog.askdirectory(parent=win,title="选择已保存、人工审阅的候选工作区")

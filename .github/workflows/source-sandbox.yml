@@ -5,6 +5,8 @@ on:
     paths:
       - 'sandbox/**'
       - 'src/bioimage_quant/source_studio.py'
+      - 'src/bioimage_quant/source_nuclear.py'
+      - 'tests/nuclear_source_fixture.py'
       - 'src/bioimage_quant/source_loop.py'
       - 'src/bioimage_quant/source_registry.py'
       - 'src/bioimage_quant/assay_runner.py'

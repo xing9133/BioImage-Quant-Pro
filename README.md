@@ -125,3 +125,5 @@ Optional automatic visual feedback: after explicit opt-in, send a locally genera
 V0.9.11: local human-correction feedback library (calibration only), verified mask/ROI/source provenance, combined reference CSV with separately annotated independent test rows. Visual feedback opt-in and custom HTTPS source API. No new package.
 
 V0.9.12 nuclear source optimization for EdU, IF, TUNEL and multi-marker IF: native 8/16-bit DAPI plane, isolated candidate labels, nucleus-only reference validation, host marker quantification unchanged. Rebuild Docker worker (protocol v2); older images fail closed. No new biological accuracy claim or package.
+
+Synthetic native 16-bit nuclear fixtures test four assays and actual Docker IF registration/batch; marker values checked unchanged from raw signal. Rebuild worker before use.

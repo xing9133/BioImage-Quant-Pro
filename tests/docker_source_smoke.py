@@ -100,3 +100,22 @@ with tempfile.TemporaryDirectory() as tmp:
     records,failures=run_job(baseline,root/"baseline")
     assert not failures and all(r["metrics"]["object_count"]==0 for r in records)
     print("SOURCE_REGISTRY_BATCH_PASS SYNTHETIC REAL_DOCKER")
+
+
+# Native 16-bit nuclear protocol and actual production marker quantification.
+from nuclear_source_fixture import make_job,SOURCE
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp);job,csv=make_job(root,"if")
+    work=root/"candidate";create_workspace(work,SOURCE,assay="if")
+    trial=root/"nuclear"
+    c=calibrate_source(job,csv,work,trial,image)
+    assert c["candidate"]["metrics"]["object_f1"]==1
+    ev=test_source(trial)
+    assert ev["candidate"]["metrics"]["object_f1"]==1
+    entry=register_source(trial,root/"registry","Nuclear","CI",True)
+    custom=export_source_job(entry,job,root/"custom.json")
+    records,failures=run_job(custom,root/"output",allow_custom_source=True)
+    assert not failures and len(records)==2
+    assert all(r["metrics"]["nuclear_count"]==2 and r["metrics"]["positive_nuclear_percent"]==50 for r in records)
+    assert records[0]["metrics"]["nuclear_mfi_raw"]==21100
+    print("NUCLEAR_UINT16_SOURCE_PASS SYNTHETIC REAL_DOCKER")
