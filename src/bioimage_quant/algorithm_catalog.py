@@ -21,6 +21,7 @@ def builtins():
         modes=["default"]
         if assay in ("bodipy","tandem"):modes.append("local_contrast")
         elif assay in ("edu","if","if_multi","tunel"):modes.append("otsu")
+        elif assay=="microglia":modes.extend(("distance_peaks","adaptive_peaks"))
         elif assay in ("scratch","scratch_pair"):modes.extend(("multiscale","gradient","entropy","robust_texture"))
         elif assay in ("transwell","colony"):modes.extend(("otsu","local","hsv","lab"))
         for mode in modes:
