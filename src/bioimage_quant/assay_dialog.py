@@ -30,7 +30,7 @@ DEFAULTS={
 "ihc_hscore":{"thresholds":[.1,.3,.6]},
 "oil_red_o":{"hue_high":12,"hue_low":165,"saturation_min":.25,"red_excess_min":.08,"min_area":10},
 "bodipy":{"threshold":100,"background":0.,"min_area":5,"watershed":False,"seed_distance":4,"pixel_size_um":None,"threshold_mode":"fixed","background_window":31,"contrast_floor":5.,"noise_sigma":3.,"positive_cell_min_droplets":1},
-"filipin":{"threshold":100,"background":0,"min_area":1},
+"filipin":{"threshold":100,"background":0,"min_area":1,"pixel_size_um":None},
 "nc_auto":{"nuclear_threshold":100,"cell_threshold":100,"background":0,"min_area":20},
 "transwell":{"parameters":{"threshold":.15,"min_area":20,"watershed":True,"seed_distance":8},"max_area":None,"min_circularity":None,"max_circularity":None},
 "colony":{"parameters":{"threshold":.15,"min_area":100,"watershed":False},"plated_cells":None},
@@ -38,7 +38,7 @@ DEFAULTS={
 "scratch_pair":{"threshold":.03,"window":15,"closing":3,"orientation":"vertical","pixel_size_um":None},
 "if_multi":{"nuclear_threshold":100,"min_area":20,"marker_settings":{"MarkerA":{"threshold":100,"background":0},"MarkerB":{"threshold":100,"background":0}}},
 "if":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"background":0,"min_area":20},
-"coloc":{"threshold_a":100,"threshold_b":100,"background_a":0,"background_b":0},
+"coloc":{"threshold_a":100,"threshold_b":100,"background_a":0,"background_b":0,"pixel_size_um":None},
 "nc":{"background":0},
 "edu":{"nuclear_threshold":100,"positive_threshold":100,"positive_fraction":.5,"min_area":20,"seed_distance":8,"watershed":True,"pixel_size_um":None}}
 
