@@ -1,5 +1,5 @@
 """Modern lightweight Tk/ttk desktop workbench. No GPU, network or account needed."""
-import copy,json,queue,threading,tempfile
+import copy,json,queue,threading,tempfile,shutil,hashlib
 from datetime import datetime
 from pathlib import Path
 import tkinter as tk
@@ -98,6 +98,7 @@ class Workbench:
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
         self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
+        self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
         self.progress=tk.DoubleVar(value=0)
         root.grid_columnconfigure(1,weight=1);root.grid_rowconfigure(0,weight=1)
@@ -147,7 +148,7 @@ class Workbench:
         tools=ttk.Frame(center,style="Card.TFrame");tools.grid(row=0,column=0,sticky="ew")
         ttk.Label(tools,text="图像工作区",style="Section.TLabel").pack(side="left")
         self.view=tk.StringVar(value="原图")
-        box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","双图对照","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.safe(self.show_view))
+        box=ttk.Combobox(tools,textvariable=self.view,values=["原图","分割叠加","双图对照","二值掩膜","骨架 / 合并","结果摘要"],state="readonly",width=14);box.pack(side="right");box.bind("<<ComboboxSelected>>",lambda e:self.safe(self.show_view))
         self.button(tools,"ROI",self.set_roi).pack(side="right",padx=3)
         ttk.Button(tools,text="适应窗口",command=self.fit).pack(side="right",padx=3)
         ttk.Button(tools,text="＋",width=3,command=lambda:self.change_zoom(1.25)).pack(side="right")
@@ -177,7 +178,10 @@ class Workbench:
         self.formcanvas.bind("<Configure>",lambda e:self.formcanvas.itemconfigure(self.fid,width=e.width))
         self.formcanvas.bind("<Enter>",lambda e:self.formcanvas.bind_all("<MouseWheel>",lambda q:self.formcanvas.yview_scroll(-int(q.delta/120),"units")))
         self.formcanvas.bind("<Leave>",lambda e:self.formcanvas.unbind_all("<MouseWheel>"))
-        self.button(params,"恢复默认参数",self.reset).grid(row=3,column=0,sticky="ew",pady=(8,3))
+        preview_controls=ttk.Frame(params,style="Card.TFrame");preview_controls.grid(row=3,column=0,sticky="ew",pady=(6,3))
+        ttk.Checkbutton(preview_controls,text="自动预览（调参后更新）",variable=self.auto_preview,command=self.toggle_auto_preview).pack(anchor="w")
+        ttk.Label(preview_controls,text="F5 手动预览 · 原始分辨率计算",style="Muted.TLabel").pack(anchor="w")
+        self.button(preview_controls,"恢复默认参数",self.reset).pack(fill="x",pady=(4,0))
         self.button(params,"打开结果目录",self.open_output).grid(row=4,column=0,sticky="ew")
         self.button(params,"结果仪表盘",self.dashboard).grid(row=5,column=0,sticky="ew",pady=(4,0))
         self.button(params,"参考掩膜误差分析",self.reference_diagnostics).grid(row=6,column=0,sticky="ew",pady=(4,0))
@@ -249,11 +253,50 @@ class Workbench:
             if hint:ttk.Label(self.form,text=hint,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=(2,2))
             v.trace_add("write",lambda *args:self.parameters_changed())
         self.formcanvas.yview_moveto(0)
+    def cancel_preview_timer(self):
+        if self.preview_timer is not None:
+            self.root.after_cancel(self.preview_timer);self.preview_timer=None
+    def selected_job(self):
+        i=self.selected()
+        if i is None:return None
+        d=self.config();d["cases"]=[d["cases"][i]]
+        return d
+    def current_preview_signature(self):
+        try:
+            d=self.selected_job()
+            return json.dumps(d,sort_keys=True,allow_nan=False) if d else None
+        except Exception:return None
+    def invalidate_preview(self):
+        self.preview_signature=None;self.preview_dir=None;self.preview_index=None
+        self.cancel_preview_timer()
+    def toggle_auto_preview(self):
+        self.cancel_preview_timer()
+        if self.auto_preview.get():
+            self.last_preview_attempt=None;self.schedule_preview()
+    def schedule_preview(self):
+        self.cancel_preview_timer()
+        if not self.auto_preview.get() or self.selected() is None or self.busy:return
+        try:d=self.selected_job()
+        except Exception:
+            self.status.set("请完成有效参数输入 · 暂停自动预览");return
+        if d["settings"].get("source_plugin") is not None or d["settings"].get("pair_sources") is not None:
+            self.status.set("自定义源码需手动 F5 预览并确认 Docker 授权");return
+        sig=self.current_preview_signature()
+        if not sig or sig==self.preview_signature or sig==self.last_preview_attempt:return
+        self.preview_timer=self.root.after(self.auto_delay_ms,self.auto_preview_fire)
+    def auto_preview_fire(self):
+        self.preview_timer=None
+        if self.busy or not self.auto_preview.get():return
+        try:self.preview(automatic=True)
+        except Exception as exc:self.status.set("自动预览失败 · "+str(exc)[:160])
     def parameters_changed(self):
-        self.preview_signature=None
-        self.preview_dir=None
-        if self.view.get()!="原图":self.view.set("原图");self.preview_image=None;self.render()
-        if not self.busy:self.status.set("参数已修改 · 请重新预览；既有批次仍保留原始参数")
+        self.invalidate_preview()
+        if self.view.get()!="原图":
+            self.view.set("原图");self.preview_image=None
+            if not self.busy:self.safe(self.show_view)
+            else:self.render()
+        if not self.busy:self.status.set("参数已修改 · "+("等待自动预览" if self.auto_preview.get() else "请重新预览")+"；既有批次保留原参数")
+        self.schedule_preview()
     def reset(self):
         self.settings=defaults(self.assay);self.make_form();self.parameters_changed()
     def config(self):
@@ -285,6 +328,7 @@ class Workbench:
         i=self.selected()
         if i is not None:self.cases.pop(i);self.result_dir=None;self.output_map={};self.preview_dir=None;self.refresh()
     def refresh(self):
+        self.invalidate_preview();self.last_preview_attempt=None
         self.tree.delete(*self.tree.get_children())
         for i,c in enumerate(self.cases):
             folder=self.output_map.get(i);status="已确认" if folder and (folder/"review/confirmation.json").is_file() else "已分析" if folder else "待分析"
@@ -292,8 +336,9 @@ class Workbench:
         if self.cases:self.tree.selection_set("0")
         else:self.view.set("原图");self.preview_image=None;self.summary_text=None;self.render()
     def selected_changed(self):
-        self.preview_dir=None;self.preview_index=None;self.view.set("原图");self.zoom=1.;self.pan=[0.,0.]
+        self.invalidate_preview();self.view.set("原图");self.zoom=1.;self.pan=[0.,0.]
         if not self.busy:self.safe(self.show_view)
+        self.schedule_preview()
     def load(self):
         p=filedialog.askopenfilename(parent=self.root,filetypes=[("任务 JSON","*.json")])
         if not p:return
@@ -326,14 +371,19 @@ class Workbench:
             self.view.set("原图");raise ValueError("请先预览分割或运行分析")
         elif mode=="结果摘要":
             m=json.loads((folder/"manifest.json").read_text(encoding="utf-8"));self.preview_image=None
-            self.summary_text="\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:12])
+            self.summary_text="\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:12])+"\n"+"\n".join(m.get("warnings",[])[:3])
             self.caption.configure(text="结果摘要 · 完整指标及警告见 manifest.json / Excel");self.render();return
         elif mode=="双图对照":
             a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
             raw=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
             with Image.open(folder/"overlay.png") as im:overlay=im.copy()
             self.preview_image=compare_images(raw,overlay)
-            self.caption.configure(text="左：原图  |  右：分割叠加  ·  对照图仅供显示")
+            self.caption.configure(text="左：原图  |  右：分割叠加  ·  "+("临时预览" if folder==self.preview_dir else "历史批次"))
+        elif mode=="二值掩膜":
+            import tifffile
+            mask=tifffile.imread(folder/"labels.tif")>0
+            self.preview_image=Image.fromarray(mask.astype(np.uint8)*255).convert("RGB")
+            self.caption.configure(text="主输出二值掩膜 · 白色为候选前景 · "+("临时预览" if folder==self.preview_dir else "历史批次"))
         else:
             p=folder/"overlay.png"
             if mode=="骨架 / 合并":
@@ -381,7 +431,12 @@ class Workbench:
             entries=resolve_sources(d["settings"],d["assay"])
             if not messagebox.askyesno("双通道自定义算法","分别使用 "+entries["a"]["name"]+" / "+entries["b"]["name"]+"，在可信 Docker 中运行，不调用AI；须另行验证配对准确性。继续？",parent=self.root):return
             custom=True
-        self.busy=True;self.progress.set(0);self.status.set("正在 CPU 分析…")
+        self.cancel_preview_timer();self.running_kind=kind
+        self.busy=True;self.progress.set(0);self.status.set("正在全分辨率预览…" if kind=="preview" else "正在 CPU 分析…")
+        if kind=="preview":
+            self.running_preview_signature=json.dumps(d,sort_keys=True,allow_nan=False)
+            self.last_preview_attempt=self.running_preview_signature
+            self.invalidate_preview()
         self.running_signature=json.dumps(d["settings"],sort_keys=True,allow_nan=False)
         for b in self.work_buttons:b.state(["disabled"])
         def worker():
@@ -390,14 +445,37 @@ class Workbench:
                 self.events.put(("done",(kind,out,len(r),len(f))))
             except Exception as e:self.events.put(("error",str(e)))
         threading.Thread(target=worker,daemon=True).start()
-    def preview(self):
+    def preview(self,automatic=False):
+        if self.busy:return
         i=self.selected()
         if i is None:raise ValueError("请选择样本")
-        d=self.config();d["cases"]=[d["cases"][i]]
-        out=Path(self.tmp.name)/datetime.now().strftime("%Y%m%d_%H%M%S_%f");self.pending_preview_index=i;self.start(d,out,"preview")
+        d=self.selected_job()
+        if automatic and (d["settings"].get("source_plugin") is not None or d["settings"].get("pair_sources") is not None):return
+        sig=json.dumps(d,sort_keys=True,allow_nan=False)
+        if automatic and sig in (self.preview_signature,self.last_preview_attempt):return
+        self.cancel_preview_timer()
+        out=Path(self.tmp.name)/datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        self.pending_preview_index=i;self.pending_preview_output=out
+        self.start(d,out,"preview")
+    def current_preview_valid(self):
+        if not self.preview_dir or self.preview_signature!=self.current_preview_signature():return False
+        try:
+            m=json.loads((self.preview_dir/"manifest.json").read_text(encoding="utf-8"))
+            for src in m["sources"].values():
+                h=hashlib.sha256()
+                with Path(src["path"]).open("rb") as f:
+                    for chunk in iter(lambda:f.read(1024*1024),b""):h.update(chunk)
+                if h.hexdigest()!=src["sha256"]:return False
+            return True
+        except Exception:return False
     def run(self):
         d=self.config()
         if not d["cases"]:raise ValueError("请添加样本")
+        self.cancel_preview_timer()
+        checked=self.current_preview_valid()
+        msg=("当前视野的预览与参数一致。请确认已检查代表性对照视野的分割、掩膜和警告。"
+             if checked else "当前视野没有与最新参数及文件一致的有效预览。建议先预览并检查代表性对照视野。仍要跳过预览直接分析？")
+        if not messagebox.askyesno("确认批量分析",msg+"\n\n将统一参数应用于 "+str(len(d["cases"]))+" 个视野，不按分组自动调参。",parent=self.root):return
         p=filedialog.askdirectory(parent=self.root,title="选择分析结果保存位置")
         if p:self.start(d,Path(p)/datetime.now().strftime("analysis_%Y%m%d_%H%M%S_%f"),"batch")
     def review(self):
@@ -477,17 +555,36 @@ class Workbench:
                 if kind=="progress":self.progress.set(value);continue
                 self.busy=False
                 for b in self.work_buttons:b.state(["!disabled"])
+                active=self.running_kind;self.running_kind=None
                 if kind=="error":
-                    self.status.set("分析失败："+value);messagebox.showerror("分析失败",explain_error(value)+"\n\n技术信息："+value,parent=self.root);continue
-                typ,out,n,f=value;self.status.set(f"完成：成功 {n}，失败 {f} · {out}");self.progress.set(100)
-                if typ=="preview" and n and self.selected()==self.pending_preview_index and self.same_settings():
-                    self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.view.set("双图对照");self.safe(self.show_view)
-                elif typ!="preview":self.bind_results(out)
+                    self.status.set("分析失败："+value)
+                    if active=="preview":
+                        shutil.rmtree(self.pending_preview_output,ignore_errors=True)
+                        self.schedule_preview()
+                    else:messagebox.showerror("分析失败",explain_error(value)+"\n\n技术信息："+value,parent=self.root)
+                    continue
+                typ,out,n,f=value;self.progress.set(100)
+                if typ=="preview":
+                    old=self.last_preview_output;self.last_preview_output=None
+                    if old and old!=out:shutil.rmtree(old,ignore_errors=True)
+                    if n and not f and self.selected()==self.pending_preview_index and self.current_preview_signature()==self.running_preview_signature:
+                        self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.preview_signature=self.running_preview_signature;self.last_preview_output=out
+                        self.view.set("双图对照");self.safe(self.show_view)
+                        m=json.loads((self.preview_dir/"manifest.json").read_text(encoding="utf-8"));metrics=m["metrics"]
+                        info=" · ".join(f"{k}={metrics[k]}" for k in ("object_count","candidate_cell_count","droplet_candidate_count","red_only_count","double_positive_count") if k in metrics)
+                        qc=m.get("effective",{}).get("segmentation_qc",{}).get("flag")
+                        self.status.set("预览完成 · "+(info+" · " if info else "")+("QC: "+qc+" · " if qc in ("empty","near_full") else "")+"检查叠加或掩膜，满意后运行批量分析")
+                    else:
+                        shutil.rmtree(out,ignore_errors=True)
+                        self.status.set("预览失败或参数已变化 · 旧预览不作为当前结果")
+                    self.schedule_preview()
+                else:
+                    self.status.set(f"完成：成功 {n}，失败 {f} · {out}");self.bind_results(out)
         except queue.Empty:pass
         self.root.after(100,self.poll)
     def close(self):
         if self.busy:messagebox.showinfo("分析中","请待当前本地任务结束后关闭。",parent=self.root);return
-        self.tmp.cleanup();self.root.destroy()
+        self.cancel_preview_timer();self.tmp.cleanup();self.root.destroy()
 
 def compare_images(raw,overlay):
     if raw.size!=overlay.size:raise ValueError("原图和分割图尺寸不一致")
