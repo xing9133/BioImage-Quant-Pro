@@ -1,5 +1,6 @@
 """Editable sample table, explicit channel assignments."""
 import copy,math
+from .specimen_context import TISSUE_ASSAYS,SPECIMENS,validate_contexts,KEYS
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
@@ -27,6 +28,7 @@ def validate(cases,assay,settings):
         if assay=="scratch_pair":
             h=c.get("elapsed_hours")
             if not isinstance(h,(float,int)) or not math.isfinite(h) or h<=0:raise ValueError("填写正数时间间隔（小时）")
+    validate_contexts(cases,assay)
     return cases
 
 def add_rows(cases,paths,group,replicate):
@@ -45,8 +47,10 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
     win=tk.Toplevel(parent);win.title("样本与通道管理");win.geometry("1120x660");win.minsize(760,460);win.transient(parent);win.grab_set()
     state={"rows":copy.deepcopy(initial)}
     req,opt=columns(assay,settings)
-    keys=["group","replicate","field",*req,*opt]+(["elapsed_hours"] if assay=="scratch_pair" else [])
+    meta=list(KEYS[:3])+ (list(KEYS[3:]) if assay=="coloc" else []) if assay in TISSUE_ASSAYS else []
+    keys=["group","replicate","field",*meta,*req,*opt]+(["elapsed_hours"] if assay=="scratch_pair" else [])
     names={"labels_a":"A通道实例标签","labels_b":"B通道实例标签","hemispheres":"半球标签 (1患侧/2对侧)","group":"分组","replicate":"生物学重复","field":"视野","image":"原图 / 主通道","signal":"对应信号","later":"后续时间点","nuclei":"细胞核","cells":"细胞标签","cell_marker":"细胞体信号","exclude":"排除掩膜","soma":"胞体标签","elapsed_hours":"间隔（h）"}
+    names.update(specimen_type="样本类型",anatomical_region="解剖区域",section_id="切片ID",marker_a_name="A标记名称",marker_b_name="B标记名称")
     if assay=="tandem":names.update(image="mCherry 红通道",signal="GFP 绿通道",green_labels="绿色实例标签（可选）")
     header=ttk.Frame(win,padding=14);header.pack(fill="x")
     ttk.Label(header,text="样本与通道配对",style="Title.TLabel").pack(anchor="w")
@@ -111,6 +115,31 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
             if v is None:return
             c[k]=float(v) if k=="elapsed_hours" else v.strip()
         state["rows"][i]=c;refresh()
+    def set_context():
+        ids=list(map(int,tree.selection()))
+        if not ids:raise ValueError("请先选择需要设置样本类型的行")
+        dialog=tk.Toplevel(win);dialog.title("批量设置样本类型及组织区域");dialog.transient(win);dialog.grab_set()
+        kind=tk.StringVar(value="tissue_section");region=tk.StringVar();a=tk.StringVar();b=tk.StringVar()
+        ttk.Label(dialog,text="组织切片 / 培养细胞 / 未指定",padding=8).pack(anchor="w")
+        ttk.Combobox(dialog,textvariable=kind,values=SPECIMENS,state="readonly").pack(fill="x",padx=8)
+        for title,var in [("解剖区域（如海马CA1）",region)]+([("A标记名称（主通道）",a),("B标记名称（signal）",b)] if assay=="coloc" else []):
+            ttk.Label(dialog,text=title,padding=8).pack(anchor="w");ttk.Entry(dialog,textvariable=var).pack(fill="x",padx=8)
+        ttk.Label(dialog,text="一个批次仅分析同一类型和区域；切片ID可逐行编辑。",padding=8).pack()
+        def confirm():
+            from .specimen_context import specimen_context
+            try:
+                rows=copy.deepcopy(state["rows"])
+                for i in ids:
+                    c=rows[i];c["specimen_type"]=kind.get()
+                    if kind.get()=="tissue_section":c["anatomical_region"]=region.get().strip()
+                    else:c.pop("anatomical_region",None);c.pop("section_id",None)
+                    if assay=="coloc":c.update(marker_a_name=a.get().strip(),marker_b_name=b.get().strip())
+                    specimen_context(c,assay)
+                state["rows"]=rows;dialog.destroy();win.grab_set();refresh()
+            except Exception as exc:messagebox.showerror("样本类型",str(exc),parent=dialog)
+        ttk.Button(dialog,text="确认",command=confirm).pack(pady=8)
+        def cancel():dialog.destroy();win.grab_set()
+        dialog.protocol("WM_DELETE_WINDOW",cancel)
     def remove():
         for i in sorted(map(int,tree.selection()),reverse=True):state["rows"].pop(i)
         refresh()
@@ -123,6 +152,7 @@ def open_manager(parent,assay,settings,initial,source,on_apply):
         validate(state["rows"],assay,settings);on_apply(state["rows"]);win.destroy()
     ttk.Button(bar,text="批量导入原图",command=lambda:safe(add)).pack(side="left",padx=8)
     ttk.Button(bar,text="移除选中行",command=remove).pack(side="left")
+    if meta:ttk.Button(bar,text="批量设置样本类型/区域",command=lambda:safe(set_context)).pack(side="left",padx=5)
     foot=ttk.Frame(win,padding=14);foot.pack(fill="x")
     ttk.Combobox(foot,textvariable=key,values=req[1:]+opt,state="readonly",width=18).pack(side="left")
     ttk.Button(foot,text="配对选中行",command=lambda:safe(assign)).pack(side="left",padx=5)
