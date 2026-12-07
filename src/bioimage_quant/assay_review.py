@@ -21,12 +21,17 @@ def baseline(folder):
 def label_hash(a):
     return digest(np.ascontiguousarray(a,dtype="<i4").tobytes())
 
+def review_layers(assay):
+    if assay=="scratch_pair":return ["labels","later_labels"]
+    if assay=="tandem":return ["labels","green_labels"]
+    return ["labels"]
+
 def save_correction(folder,labels,reviewer):
     folder=Path(folder);r=baseline(folder)
     if r["assay"] in ("puncta_pair","live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job; painting derived labels is not supported")
     if not isinstance(reviewer,str) or not reviewer.strip():raise ValueError("Reviewer ID required")
     region=tifffile.imread(folder/"roi.tif")>0
-    names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
+    names=review_layers(r["assay"])
     if set(labels)!=set(names):raise ValueError("Both paired timepoints must be reviewed")
     dest=folder/"review";dest.mkdir(exist_ok=False)
     audit=[]
@@ -49,7 +54,7 @@ def load_correction(folder,assay,case,settings):
         if str(Path(case[key]).resolve())!=src["path"]:raise ValueError("Baseline source path mismatch")
     dest=folder/"review";doc=json.loads((dest/"confirmation.json").read_text(encoding="utf-8"))
     if doc.get("schema")!=1 or doc.get("confirmed") is not True or not doc.get("reviewer") or doc["baseline_sha256"]!=digest((folder/"manifest.json").read_bytes()):raise ValueError("Invalid confirmation")
-    expected={"labels","later_labels"} if assay=="scratch_pair" else {"labels"}
+    expected=set(review_layers(assay))
     if {x["layer"] for x in doc["layers"]}!=expected or len(doc["layers"])!=len(expected):raise ValueError("Missing or duplicate reviewed layer")
     region=tifffile.imread(folder/"roi.tif")>0
     labels={};originals={}
@@ -68,25 +73,26 @@ def open_editor(parent,folder):
     folder=Path(folder);r=baseline(folder)
     if r["assay"] in ("puncta_pair","live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job")
     region=tifffile.imread(folder/"roi.tif")>0
-    names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
+    names=review_layers(r["assay"])
     labels={n:tifffile.imread(folder/(n+".tif")).astype(np.int32) for n in names}
     orig={n:a.copy() for n,a in labels.items()}
     rgb=r["assay"] in ("transwell","colony","ihc","oil_red_o","masson","sirius_red","nissl","ttc","sa_beta_gal")
     def source_image(key):
         src=r["sources"][key]
         return (load_rgb_local(src["path"]) if rgb else load_plane(src["path"],src.get("channel")))[0]
-    images={n:source_image("later" if n=="later_labels" else "image") for n in names}
-    signal=source_image("signal") if r["assay"] in ("edu","if","tandem","tunel") else None
+    images={n:source_image("later" if n=="later_labels" else "signal" if n=="green_labels" else "image") for n in names}
+    signal=source_image("signal") if r["assay"] in ("edu","if","tunel") else None
     markers={k:source_image(k) for k in r["sources"] if k.startswith("marker_")}
     win=tk.Toplevel(parent);win.title("人工复核 | "+r["assay"]);win.geometry("1050x760")
     layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False);marker=tk.StringVar(value="Primary")
     bar=ttk.Frame(win);bar.pack(fill="x")
+    if r["assay"]=="tandem":ttk.Label(bar,text="labels=红；green_labels=绿").pack(side="left")
     ttk.Combobox(bar,textvariable=layer,values=names,state="readonly",width=15).pack(side="left")
     for name,val in [("擦除","erase"),("画笔","paint"),("删除对象","delete"),("拾取标签","pick")]:
         ttk.Radiobutton(bar,text=name,variable=tool,value=val).pack(side="left")
     ttk.Label(bar,text="半径").pack(side="left");ttk.Spinbox(bar,from_=1,to=200,textvariable=radius,width=5).pack(side="left")
     ttk.Label(bar,text="标签ID").pack(side="left");ttk.Entry(bar,textvariable=chosen,width=6).pack(side="left")
-    if signal is not None:ttk.Checkbutton(bar,text="EdU信号",variable=show_signal,command=lambda:render()).pack(side="left")
+    if signal is not None:ttk.Checkbutton(bar,text="对应荧光信号",variable=show_signal,command=lambda:render()).pack(side="left")
     if markers:ttk.Combobox(bar,textvariable=marker,values=["Primary","Merge",*markers],state="readonly",width=16).pack(side="left")
     canvas=tk.Canvas(win,bg="#222");canvas.pack(fill="both",expand=True)
     ttk.Label(win,textvariable=status).pack(fill="x")
