@@ -66,6 +66,21 @@ def add_context(result,case,assay,settings):
     elif assay in ("bodipy","filipin"):
         area("lipid_positive",np.count_nonzero(result.labels))
         if assay=="bodipy":density("droplet_candidates",m["droplet_candidate_count"])
+        if "cell_labels" in result.extra:
+            from .cell_marker_quant import validate_instances,invalid_boundary
+            cells=validate_instances(result.extra["cell_labels"],region)
+            truncated=set(np.unique(cells[invalid_boundary(region)]));truncated.discard(0)
+            rows=result.extra["per_cell"]
+            for row in rows:row["touches_invalid_boundary"]=row["cell_label"] in truncated
+            complete=[row for row in rows if not row["touches_invalid_boundary"]]
+            m["complete_profile_count"]=len(complete);m["boundary_profile_count"]=len(rows)-len(complete)
+            for k in ("positive_area_percent","mfi_raw","mfi_background_corrected","ctcf"):
+                vals=[row[k] for row in complete if row.get(k) is not None]
+                m["complete_profile_mean_"+k]=float(np.mean(vals)) if vals else None
+            if assay=="bodipy":
+                m["complete_profile_mean_assigned_droplets"]=float(np.mean([r["assigned_droplet_count"] for r in complete])) if complete else None
+                m["complete_profile_droplet_positive_percent"]=pct(sum(r["droplet_positive"] for r in complete),len(complete))
+            result.warnings.append("Tissue lipid per-profile metrics use supplied labels; complete-profile summaries exclude ROI/image boundary contacts. Label identity must be independently established.")
     elif assay=="coloc":
         a=m["channel_a_positive_px2"];b=m["channel_b_positive_px2"];over=m["overlap_px2"]
         area("channel_a_positive",a);area("channel_b_positive",b);area("ab_overlap",over)
