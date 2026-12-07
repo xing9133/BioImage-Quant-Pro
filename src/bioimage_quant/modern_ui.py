@@ -428,7 +428,11 @@ class Workbench:
             saved=capture_batch(self.result_dir,folder);self.status.set(f"已保存 {len(saved)} 个校准视野")
     def algorithm_center(self):
         from .algorithm_center_ui import open_center
-        return open_center(self.root,self.config(),NAMES)
+        def switch(before,after):
+            if self.busy or self.config()!=before:raise ValueError("当前任务已改变，请重新打开算法中心")
+            self.apply_job(after)
+            self.status.set("算法已切换 · 原任务已备份 · 请重新预览")
+        return open_center(self.root,self.config(),NAMES,on_switch=switch)
     def adaptive_lab(self):
         from .source_nuclear import SPECIAL_ASSAYS
         if self.assay in ("puncta_pair","tandem"):
