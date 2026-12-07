@@ -172,6 +172,7 @@ class Workbench:
         self.button(params,"打开结果目录",self.open_output).grid(row=4,column=0,sticky="ew")
         self.button(params,"结果仪表盘",self.dashboard).grid(row=5,column=0,sticky="ew",pady=(4,0))
         self.button(params,"参考掩膜误差分析",self.reference_diagnostics).grid(row=6,column=0,sticky="ew",pady=(4,0))
+        self.button(params,"AI 算法实验室",self.adaptive_lab).grid(row=7,column=0,sticky="ew",pady=(4,0))
         foot=ttk.Frame(main);foot.grid(row=3,column=0,sticky="ew",pady=(10,0));foot.columnconfigure(0,weight=1)
         ttk.Label(foot,textvariable=self.status,wraplength=760).grid(row=0,column=0,sticky="w")
         ttk.Progressbar(foot,variable=self.progress,maximum=100,length=160).grid(row=0,column=1,sticky="e")
@@ -400,6 +401,9 @@ class Workbench:
             # Explicit None overrides an imported global ROI for this case.
             c["roi"]=box;self.result_dir=None;self.output_map={};self.preview_dir=None;self.refresh();self.status.set("ROI已修改 · 必须重新预览和分析")
         open_roi(self.root,image,c.get("roi",self.config()["settings"].get("roi")),apply)
+    def adaptive_lab(self):
+        from .adaptive_ui import open_adaptive
+        open_adaptive(self.root,self.config())
     def reference_diagnostics(self):
         i=self.selected();folder=self.output_map.get(i)
         if not folder:raise ValueError("请先批量分析或载入结果，并选中视野")

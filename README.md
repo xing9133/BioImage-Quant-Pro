@@ -93,3 +93,5 @@ V0.9.4: Masson, brightfield Sirius red, Nissl candidate objects, SA-beta-gal are
 V0.9.4 adds TUNEL nuclear reporter preset, Live/Dead classification with supplied independent cell masks (four classes, explicit denominators), optional SA-beta-gal cell positivity with explicit cell labels. No clinical or mechanistic inference from stain alone.
 
 V0.9.5: two-channel puncta centroid pairing, neurite/fiber 2D skeleton, local independent-reference error map and overlap-graph split/merge candidate reports, integrated validation CLI diagnostics and GUI. No inference of synaptic contact or phagocytosis. Real-image validation pending.
+
+V0.9.6 development: AI algorithm laboratory for Transwell/colony. Bounded declarative recipes; optional OpenAI/DeepSeek official API visual advice with explicit consent, no key persistence; manual Codex/ChatGPT prompt export. Local calibration selects on calibration partition only, locks candidate and compares baseline/candidate on held-out independent repeats. No generated code execution, automatic activation or live OAuth yet. Windows package workflow manual-only by owner request. See docs/adaptive-agent.md.

@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 [project]
 name = "bioimage-quant-pro"
-version = "0.9.5.dev0"
+version = "0.9.6.dev0"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.25,<3", "scipy>=1.11,<2", "Pillow>=10,<13", "tifffile>=2023.9", "openpyxl>=3.1,<4", "scikit-image>=0.23,<1", "opencv-python-headless>=4.8,<5"]
 [project.optional-dependencies]
@@ -19,6 +19,7 @@ bioimage-quant-advanced = "bioimage_quant.advanced_cli:main"
 bioimage-quant-napari = "bioimage_quant.napari_editor:main"
 bioimage-quant-assay = "bioimage_quant.assay_runner:main"
 bioimage-quant-validate = "bioimage_quant.reference_validation:main"
+bioimage-quant-calibrate = "bioimage_quant.adaptive:main"
 bioimage-quant-annotations = "bioimage_quant.western_runner:main"
 [tool.setuptools.packages.find]
 where = ["src"]
