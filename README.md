@@ -129,3 +129,5 @@ V0.9.12 nuclear source optimization for EdU, IF, TUNEL and multi-marker IF: nati
 Synthetic native 16-bit nuclear fixtures test four assays and actual Docker IF registration/batch; marker values checked unchanged from raw signal. Rebuild worker before use.
 
 Source Studio session usage ledger: request attempts, success/failure, provider/model, duration, image count, reported API token counts and unknown usage count; explicit JSON export, no key/prompt/image/source/endpoint. Codex token usage unknown, not estimated billing.
+
+V0.9.13: MitoTracker native-plane source optimization, connected network canonicalization, clDice and absolute footprint/skeleton length/branch/junction errors in calibration and independent registration gate. Native signal and host graph formulas preserved. No biological validation or package.

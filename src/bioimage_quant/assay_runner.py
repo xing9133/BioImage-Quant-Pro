@@ -175,7 +175,18 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         result=lipid_fluorescence(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels"),**config)
     elif assay in ("mitochondria","puncta"):
         image=read("image");cells=read("cells") if case.get("cells") else None
-        result=organelles(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels"),**config)
+        if plugin is not None:
+            from .source_registry import for_job
+            from .source_studio import docker_predict,validate_labels
+            from .source_mito import mito_filter
+            from .cell_assays import _region
+            entry=for_job(assay,settings);region,_=_region(image.shape,config.get("roi"),exclude)
+            predicted=mito_filter(validate_labels(docker_predict(entry["source"],image,region,entry["image_id"]),region),settings)
+            result=organelles(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels",predicted),**config)
+            result.effective["custom_source"]={"id":plugin["id"],"name":entry["name"],"source_sha256":entry["source_sha256"],"image_id":entry["image_id"],"status":entry["status"],"scope":"mitochondrial_network_segmentation"}
+            result.extra["custom_source_snapshot"]=entry
+            result.warnings.append("2D network candidate validated against reference masks only. Native intensities and host graph measurements unchanged; not evidence of fission/fusion rates.")
+        else:result=organelles(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels"),**config)
     elif assay in ("masson","sirius_red","nissl","sa_beta_gal"):
         image=read("image",True);cells=read("cells") if case.get("cells") else None
         result=stain(image,assay=assay,corrected_labels=overrides.get("labels"),cell_labels=cells,**config)

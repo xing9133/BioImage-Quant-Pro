@@ -78,8 +78,9 @@ def evaluate_recipe(job,entries,parameters):
     rows=[]
     for ent in entries:
         c=ent["case"]
-        from .source_nuclear import NUCLEAR_ASSAYS,native_plane,nuclear_baseline
-        nuclear=job["assay"] in NUCLEAR_ASSAYS
+        from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_baseline
+        nuclear=job["assay"] in PLANE_ASSAYS
+        mito=job["assay"]=="mitochondria"
         a,ih=native_plane(c) if nuclear else load_rgb_local(c["image"])
         if ih!=ent["image_sha256"]:raise ValueError("Source changed")
         path=Path(ent["mask"]);raw=path.read_bytes()
@@ -97,16 +98,24 @@ def evaluate_recipe(job,entries,parameters):
         if nuclear:
             from .cell_assays import _region
             region,_=_region(a.shape,cfg.get("roi"),exclude)
-            labels=nuclear_baseline(a,region,cfg)
+            if mito:
+                from .source_mito import mito_baseline,mito_labels,topology
+                labels=mito_baseline(a,region,cfg);ref=mito_labels(ref)
+            else:labels=nuclear_baseline(a,region,cfg)
         else:
             res=stained(a,Parameters(**parameters),assay=job["assay"],**cfg);region=res.extra["roi"];labels=res.labels
         if np.any((ref>0)&~region):raise ValueError("Reference foreground outside eligible ROI")
         m,_,_=diagnose(ref,labels)
+        if mito:m.update(topology(ref,labels))
         rows.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],**m})
     # Equal biological-repeat weights; no expected group differences as optimization objective.
     units={}
     for r in rows:units.setdefault(r["replicate"],[]).append(r)
-    metrics={k:mean(mean(r[k] for r in rs) for rs in units.values()) for k in ("object_f1","dice","absolute_count_error")}
+    keys=("object_f1","dice","absolute_count_error")
+    if job["assay"]=="mitochondria":
+        from .source_mito import TOPOLOGY_METRICS
+        keys+=TOPOLOGY_METRICS
+    metrics={k:mean(mean(r[k] for r in rs) for rs in units.values()) for k in keys}
     return {"metrics":metrics,"fields":rows,"independent_repeats":len(units)}
 
 def neighbor_proposals(base):

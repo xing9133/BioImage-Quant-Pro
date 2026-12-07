@@ -11,8 +11,8 @@ from .workspace import digest,write_json,now
 from . import __version__
 
 def fixed_settings(settings,assay=None):
-    from .source_nuclear import NUCLEAR_ASSAYS
-    if assay in NUCLEAR_ASSAYS:return {k:v for k,v in settings.items() if k not in ("roi","source_plugin")}
+    from .source_nuclear import PLANE_ASSAYS
+    if assay in PLANE_ASSAYS:return {k:v for k,v in settings.items() if k not in ("roi","source_plugin")}
     p=Parameters(**settings.get("parameters",{}))
     return {"min_area":p.min_area,"pixel_size_um":p.pixel_size_um,
             **{k:settings.get(k) for k in ("max_area","min_circularity","max_circularity")}}

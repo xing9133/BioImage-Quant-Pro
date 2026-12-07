@@ -4,7 +4,13 @@ from .cell_assays import _region
 from .core import Parameters
 from .segmentation import nuclear_foreground,separate,compact
 NUCLEAR_ASSAYS=("edu","if","tunel","if_multi")
-SOURCE_ASSAYS=("transwell","colony",*NUCLEAR_ASSAYS)
+PLANE_ASSAYS=(*NUCLEAR_ASSAYS,"mitochondria")
+SOURCE_ASSAYS=("transwell","colony",*PLANE_ASSAYS)
+def source_contract(assay):
+    if assay=="mitochondria":
+        from .source_mito import MITO_CONTRACT,MITO_EXAMPLE
+        return MITO_CONTRACT,MITO_EXAMPLE
+    return NUCLEAR_CONTRACT,NUCLEAR_EXAMPLE
 NUCLEAR_EXAMPLE="""import numpy as np
 from scipy import ndimage as ndi
 from skimage.filters import threshold_otsu

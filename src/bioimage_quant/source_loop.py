@@ -6,12 +6,13 @@ from .adaptive import read_split,evaluate_recipe
 from .source_studio import MAX_FIELDS,IMAGE_ID,inspect_source,create_workspace,score_source,docker_predict,lock_candidate
 from .workspace import digest,write_json
 
+from .source_mito import TOPOLOGY_METRICS
 METRICS=("dice","object_f1","absolute_count_error")
 ERRORS=("fn","fp","pixel_false_negative","pixel_false_positive","reference_without_substantial_overlap","prediction_without_substantial_overlap","split_reference_candidates","merge_prediction_candidates")
 FAILURES=("candidate_execution_failed","duplicate_source","invalid_proposal")
 
 def summary(score):
-    return {"metrics":{k:float(score["metrics"][k]) for k in METRICS},
+    return {"metrics":{k:float(score["metrics"][k]) for k in (*METRICS,*TOPOLOGY_METRICS) if k in score["metrics"]},
             "error_totals":{k:sum(int(r.get(k,0)) for r in score["fields"]) for k in ERRORS},
             "field_count":len(score["fields"]),"independent_repeats":int(score["independent_repeats"])}
 
@@ -21,9 +22,9 @@ def validate_feedback(d):
         x=d[k]
         if x is None and k=="best":continue
         if not isinstance(x,dict) or set(x)!={"metrics","error_totals","field_count","independent_repeats"}:raise ValueError("Invalid aggregate feedback")
-        if set(x["metrics"])!=set(METRICS) or set(x["error_totals"])!=set(ERRORS):raise ValueError("Unexpected metric")
+        if set(x["metrics"]) not in (set(METRICS),set((*METRICS,*TOPOLOGY_METRICS))) or set(x["error_totals"])!=set(ERRORS):raise ValueError("Unexpected metric")
         for m,v in x["metrics"].items():
-            if type(v) not in (float,int) or not math.isfinite(v) or v<0 or (m!="absolute_count_error" and v>1):raise ValueError("Invalid metric")
+            if type(v) not in (float,int) or not math.isfinite(v) or v<0 or (m in ("dice","object_f1","cldice") and v>1):raise ValueError("Invalid metric")
         for v in (*x["error_totals"].values(),x["field_count"],x["independent_repeats"]):
             if type(v) is not int or v<0:raise ValueError("Invalid count")
     if d["last_failure"] not in (None,*FAILURES):raise ValueError("Invalid failure category")
@@ -31,11 +32,14 @@ def validate_feedback(d):
 
 def rank(score):
     m=score["metrics"]
-    return m["object_f1"],m["dice"],-m["absolute_count_error"]
+    base=(m["object_f1"],m["dice"],-m["absolute_count_error"])
+    if "cldice" in m:return (m["cldice"],*[-m[k] for k in TOPOLOGY_METRICS[1:]],*base)
+    return base
 
 def nondegrading(score,baseline):
     m,b=score["metrics"],baseline["metrics"]
-    return m["object_f1"]>=b["object_f1"] and m["dice"]>=b["dice"] and m["absolute_count_error"]<=b["absolute_count_error"]
+    if set(m)!=set(b):return False
+    return all(m[k]>=b[k] if k in ("dice","object_f1","cldice") else m[k]<=b[k] for k in b)
 
 def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target_f1=.90,
              target_dice=.90,budget_seconds=600,consent=False,revise=None,predict=None,
@@ -108,7 +112,7 @@ def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target
             if eligible is None or rank(score)>rank(eligible["score"]):eligible=entry
         history.append({"round":number,"status":"scored","source_sha256":sha,"metrics":m,"nondegrading":nondegrading(score,baseline)})
         write_json(out/f"round_{number:02d}_result.json",history[-1])
-        if early_stop and eligible and eligible["score"]["metrics"]["object_f1"]>=target_f1 and eligible["score"]["metrics"]["dice"]>=target_dice:
+        if early_stop and eligible and eligible["score"]["metrics"]["object_f1"]>=target_f1 and eligible["score"]["metrics"]["dice"]>=target_dice and eligible["score"]["metrics"].get("cldice",1.)>=target_dice:
             stop_reason="calibration_targets_met";break
     report={"status":"locked_not_tested" if eligible else "baseline_retained","stop_reason":stop_reason,"remote_calls":calls,"requested_rounds":rounds,"budget_seconds":budget_seconds,"request_timeout":request_timeout,"early_stop":early_stop,"visual_feedback_enabled":visual_consent,"elapsed_seconds":time.monotonic()-start,"targets":{"object_f1":target_f1,"dice":target_dice},"baseline":baseline,"candidate":eligible["score"] if eligible else None,"selected_round":eligible["round"] if eligible else None,"history":history,"limitations":"Calibration only. Targets are not publication criteria. Budget checked between steps; I/O and cleanup can overrun. No automatic production activation. Baseline retained if no non-degrading improvement. A completed candidate can remain available after cancellation."}
     if eligible:lock_candidate(out,job,split,eligible["source"],image_id,baseline,eligible["score"])

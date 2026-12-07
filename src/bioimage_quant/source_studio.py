@@ -46,13 +46,13 @@ def inspect_source(source):
     return {"source_sha256":digest(source.encode("utf-8")),"bytes":len(source.encode("utf-8")),"status":"syntax_checked_not_trusted"}
 
 def create_workspace(folder,source=EXAMPLE,reason="",assay="transwell"):
-    from .source_nuclear import NUCLEAR_ASSAYS,NUCLEAR_CONTRACT,SOURCE_ASSAYS
+    from .source_nuclear import PLANE_ASSAYS,source_contract,SOURCE_ASSAYS
     if assay not in SOURCE_ASSAYS:raise ValueError("Unsupported source assay")
     info=inspect_source(source)
     if not isinstance(reason,str) or len(reason)>2000:raise ValueError("Reason too long")
     folder=Path(folder);folder.mkdir(parents=True,exist_ok=False)
     (folder/"candidate.py").write_bytes(source.encode("utf-8"))
-    (folder/"CONTRACT.txt").write_text(NUCLEAR_CONTRACT if assay in NUCLEAR_ASSAYS else CONTRACT,encoding="utf-8")
+    (folder/"CONTRACT.txt").write_text(source_contract(assay)[0] if assay in PLANE_ASSAYS else CONTRACT,encoding="utf-8")
     write_json(folder/"candidate.json",{**info,"reason":reason,"software_version":__version__})
     return info
 
@@ -128,8 +128,9 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
     if artifacts is not None:artifacts=Path(artifacts);artifacts.mkdir(exist_ok=False)
     for index,ent in enumerate(entries,1):
         c=ent["case"]
-        from .source_nuclear import NUCLEAR_ASSAYS,native_plane,nuclear_filter
-        nuclear=job["assay"] in NUCLEAR_ASSAYS
+        from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_filter
+        nuclear=job["assay"] in PLANE_ASSAYS
+        mito=job["assay"]=="mitochondria"
         rgb,sha=native_plane(c) if nuclear else load_rgb_local(c["image"])
         if sha!=ent["image_sha256"]:raise ValueError("Source changed")
         if c.get("exclude"):
@@ -145,7 +146,10 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         if ref.shape!=valid.shape or np.any((ref>0)&~valid):raise ValueError("Reference outside eligible ROI")
         # No reference image or experiment metadata is passed into the worker.
         pred=validate_labels(predict(source,rgb,valid,image_id),valid)
-        pred=nuclear_filter(pred,job["settings"]) if nuclear else fixed_filters(pred,job["settings"])
+        if mito:
+            from .source_mito import mito_filter,mito_labels,topology
+            pred=mito_filter(pred,job["settings"]);ref=mito_labels(ref)
+        else:pred=nuclear_filter(pred,job["settings"]) if nuclear else fixed_filters(pred,job["settings"])
         if artifacts is not None:
             folder=artifacts/f"field_{index:03d}"
             m=save_diagnostics(folder,ref,pred)
@@ -155,14 +159,21 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
             Image.fromarray(visualize(rgb,pred)).save(folder/"candidate_overlay.png")
             write_json(folder/"source.json",{"image_sha256":sha,"reference_sha256":ent["mask_sha256"],"source_sha256":digest(source.encode("utf-8")),"image_id":image_id,"partition_directory":artifacts.name,"input_kind":"nuclear" if nuclear else "rgb","image_channel":c.get("image_channel")})
         else:m,_,_=diagnose(ref,pred)
+        if mito:
+            m.update(topology(ref,pred))
+            if artifacts is not None:write_json(folder/"network_metrics.json",{k:v for k,v in m.items() if k=="cldice" or k.startswith("absolute_")})
         rows.append({"replicate":c["replicate"],"field":c["field"],**m})
     units={}
     for r in rows:units.setdefault(r["replicate"],[]).append(r)
-    return {"metrics":{k:mean(mean(r[k] for r in rr) for rr in units.values()) for k in ("dice","object_f1","absolute_count_error")},"fields":rows,"independent_repeats":len(units)}
+    keys=("dice","object_f1","absolute_count_error")
+    if job["assay"]=="mitochondria":
+        from .source_mito import TOPOLOGY_METRICS
+        keys+=TOPOLOGY_METRICS
+    return {"metrics":{k:mean(mean(r[k] for r in rr) for rr in units.values()) for k in keys},"fields":rows,"independent_repeats":len(units)}
 
 def studio_fingerprint():
     root=Path(__file__).parent
-    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py")}}
+    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py","source_mito.py","organelle.py","microglia.py")}}
 
 def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_predict):
     if len(job["cases"])>MAX_FIELDS:raise ValueError("Source trial limited to 30 fields")
