@@ -69,7 +69,9 @@ def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max
     # Compute color threshold on eligible ROI only for fixed modes; Otsu/local use rectangular crop, flag exclusions.
     raw,used=foreground(crop,p)
     sub=region[y0:y1,x0:x1]
-    labels0=separate(raw & sub,p)
+    from .segmentation import clean_foreground
+    labels0=separate(clean_foreground(raw,p,sub),p)
+    used["mask_pipeline"]={"opening_radius":p.opening_radius,"closing_radius":p.closing_radius,"hole_area":p.hole_area,"order":"median RGB -> threshold -> ROI -> opening -> closing -> fill small holes -> components/watershed"}
     reject=np.zeros(int(labels0.max())+1,bool);rejected=[]
     geometry={}
     for prop in regionprops(labels0):

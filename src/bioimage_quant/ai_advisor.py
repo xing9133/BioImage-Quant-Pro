@@ -25,7 +25,7 @@ def prompt_for(base,problem):
             "Return only JSON with exactly {candidates:[{parameters:{...},reason:string}]}, 1–8 candidates. "
             "Only these parameter keys: "+", ".join(sorted(ALLOWED))+". "
             "engine purple/otsu/local/hsv/lab, threshold >0 to 1, min_area 1–100000 integer, watershed boolean, "
-            "seed_distance 1–512 integer, local_window odd 3–501, local_offset 0–1, hue 0–179 ordered. "
+            "seed_distance 1–512 integer, local_window odd 3–501, local_offset 0–1, hue 0–179 ordered. median_radius integer 0–3, opening_radius and closing_radius integer 0–5, hole_area integer 0–500 (pixels; 0 disables). Pipeline order is fixed; morphology can distort counts, so test locally. "
             "Do not output executable code, URLs, commands, or new metric definitions. "
             "Proposals are hypotheses, tested locally on independent reference masks.\n"
             "Current approved parameters: "+json.dumps({k:v for k,v in base.items() if k in ALLOWED},allow_nan=False)+"\nUser observation: "+problem)

@@ -12,7 +12,7 @@ from .error_analysis import diagnose
 from .workspace import digest,write_json
 from . import __version__
 
-ALLOWED={"engine","threshold","min_area","watershed","seed_distance","local_window","local_offset","hue_low","hue_high"}
+ALLOWED={"engine","threshold","min_area","watershed","seed_distance","local_window","local_offset","hue_low","hue_high","median_radius","opening_radius","closing_radius","hole_area"}
 MAX_CANDIDATES=8
 MAX_FIELDS=100
 def parse_proposals(raw,base=None):
@@ -41,7 +41,7 @@ def parse_proposals(raw,base=None):
 
 def default_proposals(base):
     p=Parameters(**base)
-    return {"candidates":[{"parameters":{"engine":"purple","threshold":max(.025,p.threshold*.75)},"reason":"Lower chromatic floor; check missed weak objects."},{"parameters":{"engine":"purple","threshold":min(1.,p.threshold*1.25)},"reason":"Higher chromatic floor; check false positives."},{"parameters":{"engine":"otsu","threshold":max(.025,p.threshold*.65)},"reason":"Global adaptive purple threshold."},{"parameters":{"watershed":True,"seed_distance":max(1,p.seed_distance//2)},"reason":"Try splitting touching objects."},{"parameters":{"watershed":True,"seed_distance":min(512,p.seed_distance*2)},"reason":"Reduce excessive seed splitting."}]}
+    return {"candidates":[{"parameters":{"engine":"purple","threshold":max(.025,p.threshold*.75)},"reason":"Lower chromatic floor; check missed weak objects."},{"parameters":{"engine":"purple","threshold":min(1.,p.threshold*1.25)},"reason":"Higher chromatic floor; check false positives."},{"parameters":{"engine":"otsu","threshold":max(.025,p.threshold*.65)},"reason":"Global adaptive purple threshold."},{"parameters":{"watershed":True,"seed_distance":max(1,p.seed_distance//2)},"reason":"Try splitting touching objects."},{"parameters":{"watershed":True,"seed_distance":min(512,p.seed_distance*2)},"reason":"Reduce excessive seed splitting."},{"parameters":{"median_radius":1,"opening_radius":1},"reason":"Suppress isolated noise and narrow artifacts."},{"parameters":{"closing_radius":1,"hole_area":16},"reason":"Test small internal gaps and holes; inspect false merges."}]}
 
 def _key(c):return tuple(c[k] for k in ("group","replicate","field"))
 def read_split(job,csv_path):

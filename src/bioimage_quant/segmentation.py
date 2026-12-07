@@ -4,6 +4,8 @@ from scipy import ndimage as ndi
 
 ENGINES=("purple","otsu","local","hsv","lab")
 def algorithm_id(params):
+    if any((params.median_radius,params.opening_radius,params.closing_radius,params.hole_area)):
+        return f"transwell-{params.engine}-pipeline-v3"
     if params.engine=="purple" and not params.watershed:
         return "transwell-purple-components-v1"
     return f"transwell-{params.engine}-{'watershed' if params.watershed else 'components'}-v2"
@@ -22,6 +24,9 @@ def compact(labels,min_area=1):
     return a.astype(np.int32)
 
 def foreground(image,p):
+    if p.median_radius:
+        import cv2
+        image=cv2.medianBlur(image,2*p.median_radius+1)
     rgb=image.astype(np.float32)/255
     score=np.minimum(rgb[...,0],rgb[...,2])-rgb[...,1]
     used={"score":"purple","threshold":p.threshold}
@@ -56,7 +61,19 @@ def foreground(image,p):
         used={"lab_a_floor":p.threshold*100,"lab_b_max":0}
     else:
         raise ValueError("Unknown segmentation engine")
+    used["median_radius_px"]=p.median_radius
     return raw,used
+
+def clean_foreground(mask,p,region=None):
+    """Whitelisted morphology; exclusion clipping at every stage. No source edit."""
+    from skimage.morphology import disk,remove_small_holes
+    valid=np.ones(mask.shape,bool) if region is None else np.asarray(region,bool)
+    if valid.shape!=mask.shape:raise ValueError("ROI mismatch")
+    out=mask & valid
+    if p.opening_radius:out=ndi.binary_opening(out,structure=disk(p.opening_radius)) & valid
+    if p.closing_radius:out=ndi.binary_closing(out,structure=disk(p.closing_radius)) & valid
+    if p.hole_area:out=remove_small_holes(out,area_threshold=p.hole_area,connectivity=2) & valid
+    return out
 
 def separate(mask,p):
     structure=np.ones((3,3),bool)
@@ -89,7 +106,7 @@ def segment_rgb(image,p):
     if image.shape[0]*image.shape[1]>p.max_pixels:
         raise ValueError("Image exceeds CPU pixel budget; choose smaller ROI, no silent downsampling")
     mask,used=foreground(image,p)
-    return separate(mask,p),used
+    return separate(clean_foreground(mask,p),p),used
 
 def boundaries(labels):
     from skimage.segmentation import find_boundaries

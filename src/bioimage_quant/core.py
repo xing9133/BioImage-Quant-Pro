@@ -16,7 +16,14 @@ class Parameters:
     hue_low: int = 125
     hue_high: int = 179
     max_pixels: int = 16000000
+    median_radius: int = 0
+    opening_radius: int = 0
+    closing_radius: int = 0
+    hole_area: int = 0
     def __post_init__(self):
+        for key,limit in (("median_radius",3),("opening_radius",5),("closing_radius",5),("hole_area",500)):
+            v=getattr(self,key)
+            if type(v) is not int or not 0<=v<=limit:raise ValueError(f"Invalid {key}; require integer 0–{limit}")
         if not np.isfinite(self.threshold) or not 0 < self.threshold <= 1:
             raise ValueError('threshold must be in (0,1]')
         if isinstance(self.min_area, bool) or not isinstance(self.min_area,int) or self.min_area < 1:
