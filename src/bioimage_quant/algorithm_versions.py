@@ -8,7 +8,7 @@ from .source_registry import load_source,fixed_settings
 from .recipe_registry import load_version
 from .adaptive import fingerprint,ALLOWED
 from .core import Parameters
-from .workspace import write_json,now
+from .workspace import write_json
 from . import __version__
 
 def config_path():
@@ -41,7 +41,11 @@ def read_snapshot(path):
     if not ID.fullmatch(path.name) or path.is_symlink() or not path.is_file() or path.stat().st_size>MAX_BYTES:raise ValueError("Require a content-addressed algorithm JSON")
     entry=json.loads(path.read_text(encoding="utf-8"))
     if entry.get("status")=="user_reviewed_local_candidate":
-        return "source",load_source(path,check_runtime=False)
+        entry=load_source(path,check_runtime=False)
+        from .source_nuclear import SOURCE_ASSAYS
+        if entry["assay"] not in SOURCE_ASSAYS or not isinstance(entry["fixed_settings"],dict):raise ValueError("Invalid source assay or settings")
+        Parameters(**entry["baseline_parameters"])
+        return "source",entry
     if entry.get("status")=="candidate_review_required":
         entry=load_version(path)
         for k in ("baseline_parameters","candidate_parameters"):
@@ -96,6 +100,7 @@ def select_version(job,row,choice="candidate",confirmed=False):
             if assay not in ("transwell","colony"):raise ValueError("Unsupported recipe assay")
             src=entry[choice+"_parameters"]
             cfg["parameters"]=asdict(Parameters(**{**cfg.get("parameters",{}),**src}))
+    if assay in ("transwell","colony"):Parameters(**cfg.get("parameters",{}))
     json.dumps(d,allow_nan=False)
     return d
 
