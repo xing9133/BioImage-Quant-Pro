@@ -91,3 +91,5 @@ V0.9.3 also adds a generic single-channel functional probe ROI/cell intensity mo
 V0.9.4: Masson, brightfield Sirius red, Nissl candidate objects, SA-beta-gal area, TTC with supplied hemisphere masks and calibrated section-series volumes, tandem LC3/mito-QC red-anchored puncta classification. All candidate estimates, no new real biological validation. See docs/tissue-tandem.md.
 
 V0.9.4 adds TUNEL nuclear reporter preset, Live/Dead classification with supplied independent cell masks (four classes, explicit denominators), optional SA-beta-gal cell positivity with explicit cell labels. No clinical or mechanistic inference from stain alone.
+
+V0.9.5: two-channel puncta centroid pairing, neurite/fiber 2D skeleton, local independent-reference error map and overlap-graph split/merge candidate reports, integrated validation CLI diagnostics and GUI. No inference of synaptic contact or phagocytosis. Real-image validation pending.

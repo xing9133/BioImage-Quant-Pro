@@ -23,7 +23,7 @@ def label_hash(a):
 
 def save_correction(folder,labels,reviewer):
     folder=Path(folder);r=baseline(folder)
-    if r["assay"] in ("live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job; painting derived labels is not supported")
+    if r["assay"] in ("puncta_pair","live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job; painting derived labels is not supported")
     if not isinstance(reviewer,str) or not reviewer.strip():raise ValueError("Reviewer ID required")
     region=tifffile.imread(folder/"roi.tif")>0
     names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
@@ -66,7 +66,7 @@ def open_editor(parent,folder):
     from tkinter import ttk,messagebox,simpledialog
     from .assay_runner import load_plane,load_rgb_local,visualize
     folder=Path(folder);r=baseline(folder)
-    if r["assay"] in ("live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job")
+    if r["assay"] in ("puncta_pair","live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"):raise ValueError("Review ROI or compartment masks in a separate job")
     region=tifffile.imread(folder/"roi.tif")>0
     names=["labels","later_labels"] if r["assay"]=="scratch_pair" else ["labels"]
     labels={n:tifffile.imread(folder/(n+".tif")).astype(np.int32) for n in names}

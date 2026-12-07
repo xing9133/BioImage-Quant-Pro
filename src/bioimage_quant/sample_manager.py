@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
 
 def columns(assay,settings):
-    required={"live_dead":["signal","cells"],"tunel":["signal"],"ttc":["hemispheres"],"tandem":["signal"],"ratio_image":["signal"],"edu":["signal"],"if":["signal"],"coloc":["signal"],"scratch_pair":["later"],"nc":["nuclei","cells"],"nc_auto":["nuclei","cell_marker"],"ihc_hscore":["cells"],"amyloid_spatial":["marker_IBA1","marker_CD68"]}.get(assay,[])
+    required={"puncta_pair":["signal"],"live_dead":["signal","cells"],"tunel":["signal"],"ttc":["hemispheres"],"tandem":["signal"],"ratio_image":["signal"],"edu":["signal"],"if":["signal"],"coloc":["signal"],"scratch_pair":["later"],"nc":["nuclei","cells"],"nc_auto":["nuclei","cell_marker"],"ihc_hscore":["cells"],"amyloid_spatial":["marker_IBA1","marker_CD68"]}.get(assay,[])
     if assay=="if_multi":required=["marker_"+k for k in settings["marker_settings"]]
     optional={"sa_beta_gal":["cells"],"tandem":["cells"],"probe_intensity":["cells"],"mitochondria":["cells"],"puncta":["cells"],"ratio_image":["cells"],"microglia":["soma"],"bodipy":["cells"],"filipin":["cells"],"amyloid_spatial":["cells"]}.get(assay,[])
     return ["image",*required],[*optional,"exclude"]

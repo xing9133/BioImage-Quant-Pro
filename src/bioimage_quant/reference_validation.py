@@ -5,6 +5,7 @@ from statistics import mean,median
 import numpy as np
 import tifffile
 from .quality import evaluate
+from .error_analysis import save_diagnostics
 from .workspace import digest,write_json
 from .assay_runner import run_job
 from . import __version__
@@ -56,7 +57,7 @@ def run(config,reference_csv,output,metric):
             if not path.is_absolute():path=reference_csv.parent/path
             try:
                 a=tifffile.imread(path);b=tifffile.imread(output/"analysis"/f"case_{i:05d}"/"labels.tif")
-                masks.append({"group":k[0],"replicate":k[1],"field":k[2],"reference_sha256":digest(path.read_bytes()),**evaluate(a,b)})
+                masks.append({"group":k[0],"replicate":k[1],"field":k[2],"reference_sha256":digest(path.read_bytes()),**save_diagnostics(output/f"diagnostics_{i:05d}",a,b)})
             except Exception as ex:masks.append({"group":k[0],"replicate":k[1],"field":k[2],"error":str(ex)})
     reps=[]
     for (g,r),pairs in sorted(by.items()):
