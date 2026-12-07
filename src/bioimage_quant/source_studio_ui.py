@@ -28,7 +28,7 @@ def open_source_studio(parent,job):
     for label,var,col in (("模型",model,2),("候选总数",rounds,4),("总预算分钟（0不限）",minutes,6)):
         ttk.Label(settings,text=label).grid(row=0,column=col,sticky="w");ttk.Entry(settings,textvariable=var,width=17 if col==2 else 6).grid(row=0,column=col+1,padx=4)
     ttk.Label(settings,text="引擎").grid(row=0,column=0);ttk.Combobox(settings,textvariable=provider,values=["codex","openai","deepseek","compatible"],state="readonly",width=10).grid(row=0,column=1,padx=4)
-    for label,var,col in (("请求超时秒",timeout,0),("目标F1",f1,2),("目标Dice",dice,4)):
+    for label,var,col in (("请求超时秒",timeout,0),("目标组织Dice" if job["assay"] in ("ihc","masson","sirius_red") else "目标F1",f1,2),("目标Dice",dice,4)):
         ttk.Label(settings,text=label).grid(row=1,column=col,sticky="w");ttk.Entry(settings,textvariable=var,width=6).grid(row=1,column=col+1,padx=4)
     ttk.Checkbutton(settings,text="达标提前停止",variable=early).grid(row=1,column=6,columnspan=2,sticky="w")
     ttk.Label(settings,text="兼容API Base URL").grid(row=2,column=0,columnspan=2,sticky="w")
@@ -178,6 +178,7 @@ def open_source_studio(parent,job):
             else:
                 m,out=r;b=m["baseline"]["metrics"];c=m["candidate"]["metrics"]
                 msg="F1 基线 %.3f → 候选 %.3f"%(b["object_f1"],c["object_f1"])
+                if "tissue_dice" in c:msg="阳性Dice %.3f → %.3f；固定组织Dice %.3f；阳性面积比例误差 %.2f → %.2f 百分点"%(b["dice"],c["dice"],c["tissue_dice"],b["absolute_positive_fraction_error_pp"],c["absolute_positive_fraction_error_pp"])
                 if "cldice" in c:msg+="；clDice %.3f → %.3f；长度绝对误差 %.2f → %.2f px"%(b["cldice"],c["cldice"],b["absolute_skeleton_length_error_px"],c["absolute_skeleton_length_error_px"])
                 status.set(msg+"；"+m["status"]+"；"+out)
         except queue.Empty:pass

@@ -138,3 +138,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not fail and old[0]["metrics"]["total_skeleton_length_px"]<rec[0]["metrics"]["total_skeleton_length_px"]
     assert old[0]["metrics"]["field_intden_raw"]==rec[0]["metrics"]["field_intden_raw"]
     print("MITO_NETWORK_SOURCE_PASS",json.dumps({"data":"SYNTHETIC","container":"REAL","baseline":ev["baseline"]["metrics"],"candidate":ev["candidate"]["metrics"],"baseline_length_px":old[0]["metrics"]["total_skeleton_length_px"],"candidate_length_px":rec[0]["metrics"]["total_skeleton_length_px"],"raw_integral":rec[0]["metrics"]["field_intden_raw"]}))
+
+
+from histology_source_fixture import make_histology_job,candidate_source
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp);job,csv=make_histology_job(root,"ihc")
+    work=root/"candidate";create_workspace(work,candidate_source("ihc"),assay="ihc")
+    trial=root/"ihc";c=calibrate_source(job,csv,work,trial,image)
+    ev=test_source(trial);entry=register_source(trial,root/"registry","DAB","CI",True)
+    custom=export_source_job(entry,job,root/"custom.json")
+    rec,fail=run_job(custom,root/"output",allow_custom_source=True)
+    assert not fail and len(rec)==2 and rec[0]["metrics"]["tissue_area_px2"]==900
+    assert abs(rec[0]["metrics"]["dab_positive_area_percent_tissue"]-100/9)<1e-9
+    base=export_source_job(entry,job,root/"base.json","baseline");old,fail=run_job(base,root/"base")
+    assert not fail and old[0]["metrics"]["tissue_area_px2"]==900
+    assert old[0]["metrics"]["dab_mean_od_tissue"]==rec[0]["metrics"]["dab_mean_od_tissue"]
+    print("HISTOLOGY_SOURCE_PASS",json.dumps({"data":"SYNTHETIC","container":"REAL","baseline":ev["baseline"]["metrics"],"candidate":ev["candidate"]["metrics"],"tissue_area":rec[0]["metrics"]["tissue_area_px2"],"positive_fraction":rec[0]["metrics"]["dab_positive_area_percent_tissue"]}))

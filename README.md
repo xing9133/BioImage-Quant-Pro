@@ -135,3 +135,5 @@ V0.9.13: MitoTracker native-plane source optimization, connected network canonic
 Mito source tests: thin branch loss despite high Dice, topology gate, connected-ID canonicalization, synthetic native uint16 register/batch/rollback with raw integrated signal equality. Real container CI included.
 
 V0.9.14: IHC/Masson/Sirius Red custom positive stain segmentation; fixed tissue denominator, independently supplied tissue_mask CSV reference, Dice/area fraction/area error and IHC DAB IOD error; native host quantification preserved. No package.
+
+Synthetic histology tests cover all three stain modes, fixed tissue denominator, IOD invariance and explicit tissue reference requirement; real Docker IHC batch test added. No real-image accuracy claim.

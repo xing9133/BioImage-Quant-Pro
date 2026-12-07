@@ -121,6 +121,7 @@ def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target
             stop_reason="calibration_targets_met";break
     report={"status":"locked_not_tested" if eligible else "baseline_retained","stop_reason":stop_reason,"remote_calls":calls,"requested_rounds":rounds,"budget_seconds":budget_seconds,"request_timeout":request_timeout,"early_stop":early_stop,"visual_feedback_enabled":visual_consent,"elapsed_seconds":time.monotonic()-start,"targets":{"object_f1":target_f1,"dice":target_dice},"baseline":baseline,"candidate":eligible["score"] if eligible else None,"selected_round":eligible["round"] if eligible else None,"history":history,"limitations":"Calibration only. Targets are not publication criteria. Budget checked between steps; I/O and cleanup can overrun. No automatic production activation. Baseline retained if no non-degrading improvement. A completed candidate can remain available after cancellation."}
     if job["assay"]=="mitochondria":report["targets"]["cldice"]=target_dice
+    if job["assay"] in ("ihc","masson","sirius_red"):report["targets"]["tissue_dice"]=report["targets"].pop("object_f1")
     if eligible:lock_candidate(out,job,split,eligible["source"],image_id,baseline,eligible["score"])
     write_json(out/"iteration_report.json",report)
     return report
