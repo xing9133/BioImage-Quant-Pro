@@ -27,7 +27,7 @@ def builtins():
             rows.append({"id":"builtin:"+assay+":"+mode,"name":assay+" / "+mode,"assay":assay,
                          "kind":"builtin","status":"available","runtime":"current",
                          "version":__version__,"validation":"engineering_only_not_scientific",
-                         "source_supported":assay in SOURCE_ASSAYS,"path":None})
+                         "source_supported":assay in SOURCE_ASSAYS,"paired_sources_supported":assay in ("tandem","puncta_pair"),"path":None})
     return rows
 
 def inventory(directories=(),job=None):
@@ -38,7 +38,7 @@ def inventory(directories=(),job=None):
     runtime=studio_fingerprint();recipe_runtime=fingerprint()
     for root in directories:
         root=Path(root).expanduser()
-        if not root.is_dir():raise ValueError("Registry directory not found: "+str(root))
+        if root.is_symlink() or not root.is_dir():raise ValueError("Registry directory not found: "+str(root))
         for path in sorted(root.iterdir(),key=lambda p:p.name):
             if not ID.fullmatch(path.name) or path.is_symlink() or not path.is_file():continue
             key=str(path.resolve())
@@ -70,9 +70,9 @@ def inventory(directories=(),job=None):
                                version=entry["software_version"],validation="review_required",
                                baseline=entry["test_baseline"],candidate=entry["test_candidate"],
                                objective=entry["objective"])
-                    if job is not None:row["job_compatible"]=None # recipe snapshots lack full validation settings
+                    if job is not None:row["job_compatible"]=False if not current or job["assay"]!=entry["assay"] else None # recipe snapshots lack full validation settings
                 else:raise ValueError("Unknown version schema/status")
-            except (OSError,ValueError,TypeError,KeyError,AttributeError,SyntaxError,OverflowError) as exc:
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,SyntaxError,OverflowError,RecursionError) as exc:
                 row.update(status="invalid",runtime="unknown",validation="unverified",error=type(exc).__name__+": "+str(exc)[:200])
             rows.append(row)
         if truncated:break
