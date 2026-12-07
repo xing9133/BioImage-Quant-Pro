@@ -1,0 +1,19 @@
+# Tissue fluorescence: specimen context and supplied profiles (AI 10.8.3)
+
+Use native YX TIFFs or explicitly selected CYX channels, aligned in the same coordinate system. The sample manager supports tissue_section/cultured_cells/unspecified; tissue requires anatomical region, optional section ID, and named A/B channels for colocalization. Separate jobs by anatomical region, marker pair and specimen type. Biological replicate is animal/donor, not a field or cell. Existing field-mean reporting is unchanged; do not interpret equal-field means as pooled cell percentages.
+
+## IBA1/CD68, IBA1/Aβ and IBA1/BODIPY
+Use existing coloc with A=IBA1, B=CD68/Aβ/BODIPY. Supply the optional cells integer TIFF from a reviewed, aligned IBA1 morphology label image (one connected positive ID per profile, 0 background). This is explicit user-supplied identity, not automated cross-assay registration or proof of resident microglia. A/B thresholds and background are native raw values; determine them with controls. Region mask and cell mask must be in the same coordinates; excluded pixels must not carry cell labels. Do not pass binary foreground as multi-cell instance IDs.
+- Field: area percentages and both directions of overlap, Pearson and thresholded Manders.
+- Per-cell CSV: positive areas of A and B, overlap, fractions per cell area, native MFI and integrated intensity, background-corrected MFI/CTCF, B-positive-region intensity and saturation; cell boundary contacts flagged.
+- Complete-profile means exclude boundary-contacting profiles; pooled B-positive area / complete-profile area is a distinct statistic, not a cell-positive rate. No arbitrary positive cell cutoff is inferred.
+- Overlay: dual-channel merge and optional white instance boundaries; display scaling only. Original native intensity values are used for calculations.
+For BODIPY use the existing bodipy assay on native lipid channel and the same independently reviewed IBA1 instance labels in cells. Strict majority overlap (>50% of each droplet) for droplet assignment. Tissue outputs add complete-profile droplet-positive fraction and mean assigned droplets, separate from all supplied profile results. Unassigned droplets remain in the field totals. Filipin is a relative signal, not absolute free cholesterol concentration.
+
+These are 2D sampled profiles; not stereological density, proof of cell identity, internalization, lysosomal localization, or 3D morphology. Full-image ROI triggers warning; explicitly exclude tissue tears, vessels/ventricles and irrelevant regions when appropriate. Current implementation does not automatically import a previous analysis' masks, register channels, or provide 3D reconstruction.
+
+## Public source screening and audit
+- ACCT: Kataras et al., Sci Rep 13, 8213 (2023), https://github.com/tkataras/ACCT-Data-Repository. Source README describes 23 images grouped into 10 fields and 10 hand-marked multipoint ROI files. Repository GPL-3.0. Validation counts are multi-focal-plane field counts; cannot compare to one plane independently. Workflow audits public file inventory, downloads at most three deterministic native grayscale planes for execution smoke, verifies Git blob hashes, and stores only metadata/results, never raw files. Manual reference comparison remains zero until plane/field mapping and annotation scope are established.
+- Microcount: https://doi.org/10.5281/zenodo.23090918 (CC BY 4.0), 16 IBA1/CD68 crops used for five-annotator comparison, 17 widefield IBA1/CD68 images from LPS study. Single 10.6 GB archive; exact independent masks/counts and pairing not confirmed. No new accuracy claim.
+- Prior scratch Init diagnostic 47852036583: matched 22 pairs, no per-field exceptions, expected 28. Dataset coverage discrepancy unresolved; no accuracy acceptance. 
+Prior tissue context core runs 47853079713 and 47853178477 passed. New cell-profile tests and public source audit tracked separately. No added assay type, no EXE package.
