@@ -11,7 +11,7 @@ from bbbc019_scratch import URLS,EXPECTED,SETTINGS,pair_members
 
 MODES=("fixed","multiscale","gradient","entropy","robust_texture")
 DATASETS=("Melanoma","HEK293","MDCK")
-def evaluate_archive(name,raw):
+def evaluate_archive(name,raw,modes=MODES):
     rows=[];failures=[]
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         pairs=pair_members(z.namelist())
@@ -27,7 +27,7 @@ def evaluate_archive(name,raw):
                 ref=ref==0
                 if a.shape!=ref.shape:raise ValueError("Reference shape mismatch")
                 row={"image":src,"reference":mask,"shape":list(a.shape),"reference_fraction":float(ref.mean()),"results":{}}
-                for mode in MODES:
+                for mode in modes:
                     try:
                         res=scratch(a,**SETTINGS,mode=mode)
                         pred=res.labels>0
