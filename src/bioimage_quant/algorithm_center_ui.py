@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from .algorithm_catalog import inventory
 from .workspace import write_json
-from .algorithm_versions import load_directories,save_directories,copy_snapshot,export_selection,export_rollback,read_snapshot
+from .algorithm_versions import load_directories,save_directories,copy_snapshot,export_selection,export_rollback,read_snapshot,select_version
 
 STATUS={"available":"内置可用","user_reviewed_local_candidate":"本地人工审核","candidate_review_required":"候选待审核","invalid":"无效记录"}
 RUNTIME={"current":"版本匹配","revalidation_required":"需重新验证","unknown":"未知"}
@@ -135,6 +135,13 @@ def open_center(parent,job,names,on_switch=None):
         folder=Path(dest)/datetime.now().strftime("algorithm_rollback_%Y%m%d_%H%M%S_%f");folder.mkdir(exist_ok=False)
         write_json(folder/"before.json",job);write_json(folder/"after.json",old)
         on_switch(job,old);win.destroy()
+    def compare_selected():
+        row=selected()
+        if row["status"]=="invalid":raise ValueError("无效算法不可比较")
+        if not messagebox.askyesno("比较候选","使用当前任务作为 A，所选算法作为 B；独立参考可选。不会改变当前任务。继续？",parent=win):return
+        candidate=select_version(job,row,confirmed=True)
+        from .algorithm_compare_ui import open_comparison
+        open_comparison(win,job,candidate)
     def backup():
         p=filedialog.asksaveasfilename(parent=win,defaultextension=".json")
         if p:write_json(Path(p),job);status.set("已备份当前任务："+p)
@@ -143,6 +150,7 @@ def open_center(parent,job,names,on_switch=None):
     actions=ttk.Frame(win,padding=(16,4));actions.pack(fill="x")
     for title,fn in (("导入版本",import_version),("导出版本",export_version),("备份当前任务",backup),("另存候选任务",lambda:save_task("candidate")),("另存基线任务",lambda:save_task("baseline")),("恢复内置运行",rollback)):
         ttk.Button(actions,text=title,command=lambda fn=fn:safe(fn)).pack(side="left",padx=3)
+    ttk.Button(actions,text="比较所选算法",command=lambda:safe(compare_selected)).pack(side="left",padx=3)
     if on_switch is not None:
         switches=ttk.Frame(win,padding=(16,4));switches.pack(fill="x")
         ttk.Button(switches,text="备份并切换",style="Accent.TButton",command=lambda:safe(switch_current)).pack(side="left",padx=3)
