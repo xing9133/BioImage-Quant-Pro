@@ -125,6 +125,9 @@ def validate_job(job,reference_csv,output,allow_custom_source=False,predict=None
         aggregates[mode]=agg
     report={"status":"review_required","assay":assay,"reference_csv_sha256":digest(raw),"fields":rows,"aggregate":aggregates,"independent_repeats":len(reps),
             "limitations":"Reference classes/relations derived from independent instance masks under locked overlap rules. No proof of flux or biological contacts. User responsible for previously unseen test data; repeated runs elsewhere cannot be prevented. No automatic tuning/promotion."}
+    if assay=="tandem":
+        from .tandem_validation import joint_acceptance
+        report["joint_acceptance"]=joint_acceptance(rows)
     write_json(out/"pair_evaluation.json",report);return report
 
 def main():
