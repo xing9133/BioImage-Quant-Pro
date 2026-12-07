@@ -325,6 +325,8 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
     if correction is not None:
         if source!=correction["sources"]:raise ValueError("Source changed since baseline")
         result.warnings.append("Human-corrected labels override automatic segmentation filters; raw channel measurements recomputed.")
+    from .specimen_context import add_context
+    add_context(result,case,assay,settings)
     out.mkdir(exist_ok=False)
     if correction is not None:
         for name,array in correction["originals"].items():tifffile.imwrite(out/(name+"_original.tif"),array)
@@ -393,6 +395,8 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
         if assay not in ("puncta_pair","tandem") or settings.get("source_plugin") is not None or not allow_custom_source:raise ValueError("Explicit paired custom-source authorization required")
         from .pair_sources import resolve_sources
         resolve_sources(settings,assay)
+    from .specimen_context import validate_contexts
+    contexts=validate_contexts(cases,assay)
     keys=set();reps={};paths=set()
     for c in cases:
         for k in ("group","replicate","field","image"):
@@ -424,6 +428,8 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
         vals=[mean(r["metrics"][k] for r in subset) if complete and all(type(r["metrics"].get(k)) in (int,float) for r in subset) else None for k in numeric]
         rows.append([g,rep,expected,len(subset),complete]+vals)
     _table(wb.create_sheet("Replicates"),["group","replicate","expected","success","complete"]+["field_mean_"+k for k in numeric],rows)
+    if any(c["specimen_type"]!="unspecified" or len(c)>1 for c in contexts):
+        _table(wb.create_sheet("Specimen_context"),["group","replicate","field","specimen_type","anatomical_region","section_id","marker_a_name","marker_b_name"],[[c[k] for k in ("group","replicate","field")]+[ctx.get(k) for k in ("specimen_type","anatomical_region","section_id","marker_a_name","marker_b_name")] for c,ctx in zip(cases,contexts)])
     if assay=="ttc":
         volume_rows=[]
         for rep,g in sorted(reps.items()):
