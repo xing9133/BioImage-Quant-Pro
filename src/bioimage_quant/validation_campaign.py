@@ -27,8 +27,7 @@ def freeze_campaign(plan_path,output):
         job=json.loads(jp.read_text(encoding="utf-8"))
         if job.get("schema")!=1 or not job["cases"]:raise ValueError("Invalid/empty job")
         if mode=="paired" and job["assay"] not in ("puncta_pair","tandem"):raise ValueError("Paired mode requires paired assay")
-        if mode=="scalar" and any(job["settings"].get(k) is not None for k in ("source_plugin","pair_sources")):raise ValueError("Scalar campaign currently accepts built-in jobs only")
-        if mode=="paired" and job["settings"].get("pair_sources") is not None:raise ValueError("Campaign currently accepts built-in jobs only; use dedicated registered source holdout")
+        if any(job["settings"].get(k) is not None for k in ("source_plugin","pair_sources")):raise ValueError("Campaign currently accepts built-in jobs only; use dedicated registered source holdout")
         if mode=="scalar" and not isinstance(d.get("metric"),str):raise ValueError("Scalar metric required")
         files={str(jp):file_hash(jp),str(ref):file_hash(ref)}
         req,opt=columns(job["assay"],job["settings"]);input_hashes=set()
@@ -80,6 +79,7 @@ def run_campaign(lock_path,output,confirmed=False):
             check_inputs(d["files"])
             row["status"]="review_required" if complete else "incomplete"
         except Exception as ex:
+            row.pop("metrics",None)
             row.update(status="failed",error=type(ex).__name__+": "+str(ex),evaluated_fields=0)
         rows.append(row)
     report={"schema":1,"status":"review_required" if all(r["status"]=="review_required" for r in rows) else "incomplete",
