@@ -36,9 +36,18 @@ def test_tandem_registered_sources_batch_and_independent_class_validation(tmp_pa
     csv.write_text("group,replicate,field,partition,mask_a,mask_b\nG,R,F,test,rm.tif,gm.tif\n",encoding="utf-8")
     report=validate_job(job,csv,tmp_path/"evaluation",allow_custom_source=True,predict=predict)
     assert report["assay"]=="tandem"
+    assert report["joint_acceptance"]["status"]=="retain_baseline"
     assert report["aggregate"]["candidate"]["double_positive_class_f1"]["mean"]==1
     assert report["aggregate"]["candidate"]["red_only_class_f1"]["mean"]==1
     assert report["aggregate"]["candidate"]["ambiguous_class_f1"]["mean"] is None
     assert report["fields"][0]["confusion"]["candidate"]["red_only"]["red_only"]==1
     with pytest.raises(ValueError):pair_sources.resolve_sources({**settings,"green_mode":"local_contrast"},"tandem")
     with pytest.raises(ValueError):pair_sources.resolve_sources({**settings,"green_threshold":501},"tandem")
+
+def test_joint_gate_rejects_class_degradation_and_missingness():
+    from bioimage_quant.tandem_validation import joint_acceptance
+    b={"red_only_class_f1":.8,"double_positive_class_f1":.7,"absolute_red_only_count_error":3}
+    def check(c):return joint_acceptance([{"replicate":"r","field":"f","baseline":b,"candidate":c}])["status"]
+    assert check({**b,"red_only_class_f1":.9})=="review_required_improvement"
+    assert check({**b,"red_only_class_f1":.9,"double_positive_class_f1":.6})=="retain_baseline"
+    assert check({**b,"red_only_class_f1":.9,"double_positive_class_f1":None})=="retain_baseline"
