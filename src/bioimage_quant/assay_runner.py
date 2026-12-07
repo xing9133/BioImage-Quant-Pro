@@ -81,7 +81,8 @@ def methods(assay,effective):
     elif "custom_source" in effective:descriptions[assay]="Registered user-reviewed candidate segmentation in offline Docker; host-side fixed object filters and native marker measurements where applicable. Built-in segmentation labels replaced."
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
-def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=False):
+def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=False,*,preview_only=False):
+    if preview_only and correction is not None:raise ValueError("Preview cannot write reviewed results")
     from .label_reuse import verify
     reuse=verify(case,assay,settings)
     config=dict(settings);source={}
@@ -392,8 +393,9 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         overlay=composite([image,iba1,cd68],colors=[(1,0,0),(0,1,0),(0,0,1)])
         overlay[boundaries(result.labels)]=[255,255,255]
         Image.fromarray(overlay).save(out/"marker_merge_overlay.png")
-    table_csv(out/"objects.csv",result.objects)
+    if not preview_only:table_csv(out/"objects.csv",result.objects)
     for k,v in result.extra.items():
+        if preview_only and k not in ("roi","class_mask","channel_a_mask","channel_b_mask","green_labels","iba1_mask","cd68_mask","triple_overlap_mask","soma_labels","skeleton_labels","cell_labels","later_labels"):continue
         if isinstance(v,np.ndarray):
             if k.endswith("overlay"):Image.fromarray(v).save(out/(k+".png"))
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
@@ -401,6 +403,10 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         else:write_json(out/(k+".json"),native(v))
     adaptive=assay in ("bodipy","tandem") and any(result.effective.get(k,{}).get("mode")=="local_contrast" for k in ("segmentation","red_segmentation","green_segmentation"))
     report={"schema":1,"assay":assay,"algorithm":("custom-source-"+plugin["id"] if plugin is not None else "paired-custom-source-v1" if pair_plugins is not None else assay+"-local-contrast-v1" if adaptive else assay+"-cpu-v1"),"software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":native(result.effective),"metrics":native(result.metrics),"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
+    if preview_only:
+        report["preview_only"]=True
+        write_json(out/"manifest.json",report)
+        return report
     method=methods(assay,result.effective)
     if correction is not None:
         report["baseline_manifest_sha256"]=correction["baseline_sha256"]
@@ -410,10 +416,11 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
     write_json(out/"manifest.json",report)
     return report
 
-def run_job(config,output,progress=None,review_root=None,allow_custom_source=False):
+def run_job(config,output,progress=None,review_root=None,allow_custom_source=False,*,preview_only=False):
     if config.get("schema")!=1:raise ValueError("Unsupported job schema")
     assay=config["assay"];settings=config["settings"];cases=config["cases"]
     if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc","if_multi","ihc","ihc_hscore","oil_red_o","bodipy","filipin","nc_auto","microglia","abeta","amyloid_spatial","golgi","mitochondria","puncta","ratio_image","probe_intensity","masson","sirius_red","nissl","sa_beta_gal","ttc","tandem","live_dead","tunel","puncta_pair","neurite") or not cases:raise ValueError("Unknown assay or empty job")
+    if preview_only and (len(cases)!=1 or review_root is not None):raise ValueError("Preview requires a single unreviewed field")
     if settings.get("source_plugin") is not None:
         if not allow_custom_source:raise ValueError("Explicit custom-source authorization required")
         from .source_registry import for_job
@@ -442,9 +449,12 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
         folder=out/f"case_{i:05d}"
         try:
             correction=load_correction(review_root/f'case_{i:05d}',assay,c,settings) if review_root is not None else None
-            records.append(analyze_case(assay,c,settings,folder,correction,allow_custom_source=allow_custom_source))
+            records.append(analyze_case(assay,c,settings,folder,correction,allow_custom_source=allow_custom_source,preview_only=preview_only))
         except Exception as exc:failures.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],"error":f"{type(exc).__name__}: {exc}"})
         if progress:progress(i,len(cases))
+    if preview_only:
+        write_json(out/"preview_log.json",{"schema":1,"preview_only":True,"successful":len(records),"failures":failures})
+        return records,failures
     numeric=sorted({k for r in records for k,v in r["metrics"].items() if type(v) in (int,float) or v is None})
     wb=Workbook();ws=wb.active;ws.title="Fields"
     _table(ws,["group","replicate","field","reviewed"]+numeric,[[r[k] for k in ("group","replicate","field","reviewed")]+[r["metrics"].get(k) for k in numeric] for r in records])
