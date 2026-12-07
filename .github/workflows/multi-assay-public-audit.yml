@@ -1,0 +1,25 @@
+name: AI 10.8 multi-assay public image audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'benchmarks/multi_assay_public_audit.py'
+      - '.github/workflows/multi-assay-public-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e . imagecodecs
+      - run: python benchmarks/multi_assay_public_audit.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: multi-assay-public-audit
+          path: multi_assay_public_audit.json
