@@ -174,3 +174,85 @@ def test_microglia_candidate_mode_gui():
         assert app.config()["settings"]["soma_mode"]=="adaptive_peaks"
     finally:
         app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_live_preview_debounce_and_same_batch_result(tmp_path,monkeypatch):
+    import time,json
+    import tkinter as tk
+    import numpy as np
+    import tifffile
+    from bioimage_quant import modern_ui as ui
+    from bioimage_quant.demo_tasks import create_demo
+    from bioimage_quant.assay_runner import run_job
+    root=tk.Tk()
+    calls=[]
+    def tracked(d,*args,**kwargs):
+        calls.append(d)
+        return run_job(d,*args,**kwargs)
+    monkeypatch.setattr(ui,"run_job",tracked)
+    monkeypatch.setattr(ui.messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    try:
+        app=ui.Workbench(root);app.apply_job(create_demo(tmp_path/"demo","transwell"));root.update()
+        app.auto_delay_ms=80;app.auto_preview.set(True);app.toggle_auto_preview()
+        var=app.fields[("parameters","threshold")][0]
+        var.set(".19");var.set(".22");var.set(".25")
+        def pump_until(pred):
+            deadline=time.monotonic()+30
+            while not pred() and time.monotonic()<deadline:root.update();time.sleep(.02)
+            assert pred()
+        pump_until(lambda:app.preview_dir is not None and not app.busy)
+        assert len(calls)==1 and calls[0]["settings"]["parameters"]["threshold"]==.25
+        assert app.current_preview_valid()
+        folder=app.preview_dir;app.view.set("二值掩膜");app.show_view()
+        assert app.preview_image is not None
+        d=app.config();records,failures=run_job(d,tmp_path/"batch")
+        assert not failures
+        assert np.array_equal(tifffile.imread(folder/"labels.tif"),tifffile.imread(tmp_path/"batch"/"case_00001"/"labels.tif"))
+        assert json.loads((folder/"manifest.json").read_text(encoding="utf-8"))["metrics"]==records[0]["metrics"]
+        var.set("-")
+        root.update();assert app.preview_dir is None and app.preview_timer is None
+        var.set(".28");pump_until(lambda:app.preview_dir is not None and not app.busy)
+        assert len(calls)==2 and not folder.exists()
+        app.auto_preview.set(False);app.toggle_auto_preview()
+        var.set(".3");root.update();assert app.preview_dir is None
+        messages=[]
+        monkeypatch.setattr(ui.messagebox,"askyesno",lambda *a,**kw:messages.append(a[1]) or False)
+        monkeypatch.setattr(ui.filedialog,"askdirectory",lambda **kw:pytest.fail("Cancelled run must not open output picker"))
+        app.run();assert "没有" in messages[0] and len(calls)==2
+    finally:
+        app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_live_preview_discards_stale_worker(tmp_path,monkeypatch):
+    import time,threading
+    import tkinter as tk
+    from bioimage_quant import modern_ui as ui
+    from bioimage_quant.demo_tasks import create_demo
+    from bioimage_quant.assay_runner import run_job
+    started=threading.Event();release=threading.Event();calls=[]
+    def tracked(d,*args,**kwargs):
+        calls.append(d)
+        if len(calls)==1:
+            started.set()
+            if not release.wait(10):raise ValueError("Test timeout")
+        return run_job(d,*args,**kwargs)
+    monkeypatch.setattr(ui,"run_job",tracked)
+    root=tk.Tk()
+    try:
+        app=ui.Workbench(root);app.apply_job(create_demo(tmp_path/"demo","transwell"));root.update()
+        app.auto_delay_ms=50;app.auto_preview.set(True);app.toggle_auto_preview()
+        deadline=time.monotonic()+10
+        while not started.is_set() and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert started.is_set() and app.busy
+        app.fields[("parameters","threshold")][0].set(".32")
+        assert app.preview_dir is None
+        release.set()
+        deadline=time.monotonic()+30
+        while (app.preview_dir is None or app.busy) and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert app.preview_dir is not None and not app.busy and len(calls)==2
+        assert calls[-1]["settings"]["parameters"]["threshold"]==.32
+        assert app.current_preview_valid()
+    finally:
+        release.set();app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
