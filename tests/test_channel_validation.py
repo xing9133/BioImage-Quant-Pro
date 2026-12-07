@@ -33,3 +33,13 @@ def test_mask_reference_guards(tmp_path):
     b=a.copy();b[0,0]=True;assert binary_scores(a,b)["dice"]==0
     p=tmp_path/"invalid.tif";tifffile.imwrite(p,b.astype(np.uint8))
     with pytest.raises(ValueError):binary_reference(p,a)
+
+
+def test_organelle_near_full_qc_is_advisory(tmp_path):
+    from bioimage_quant.assay_runner import run_job
+    a=np.full((32,32),250,np.uint16);p=tmp_path/"mito.tif";tifffile.imwrite(p,a)
+    job={"schema":1,"assay":"mitochondria","settings":{"threshold":100,"min_area":5},"cases":[{"group":"G","replicate":"R","field":"F","image":str(p)}]}
+    records,failures=run_job(job,tmp_path/"mito");assert not failures
+    r=records[0];assert r["effective"]["segmentation_qc"]["flag"]=="near_full"
+    assert r["metrics"]["mitochondrial_footprint_px2"]==1024
+    assert any("QC: near_full" in w for w in r["warnings"])
