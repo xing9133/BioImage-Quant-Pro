@@ -4,7 +4,8 @@ from pathlib import Path
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
-from .adaptive import calibrate,default_proposals,parse_proposals
+from .adaptive import calibrate_only,test_locked,default_proposals,parse_proposals
+from .recipe_registry import save_version,export_job
 from .ai_advisor import request_proposals,prompt_for
 from . import codex_bridge
 
@@ -15,7 +16,7 @@ def open_adaptive(parent,job):
     top=ttk.Frame(win,padding=14);top.pack(fill="x")
     ttk.Label(top,text="算法候选 → 校准 → 独立测试",style="Title.TLabel").pack(anchor="w")
     ttk.Label(top,text="仅修改白名单参数；不执行AI生成源码，不覆盖原图或当前任务。",wraplength=820).pack(anchor="w")
-    provider=tk.StringVar(value="deepseek");model=tk.StringVar(value="deepseek-flash")
+    provider=tk.StringVar(value="codex");model=tk.StringVar(value="deepseek-flash")
     bar=ttk.Frame(win,padding=10);bar.pack(fill="x")
     ttk.Combobox(bar,textvariable=provider,values=["deepseek","openai","codex"],state="readonly",width=12).pack(side="left")
     ttk.Label(bar,text="模型").pack(side="left",padx=6);ttk.Entry(bar,textvariable=model,width=24).pack(side="left")
@@ -63,18 +64,41 @@ def open_adaptive(parent,job):
         dest=filedialog.askdirectory(parent=win,title="选择校准记录输出目录")
         if not dest:return
         out=Path(dest)/datetime.now().strftime("calibration_%Y%m%d_%H%M%S_%f")
-        run_worker(lambda:(calibrate(job,ref,recipes,out),str(out)),"本地校准")
+        run_worker(lambda:(calibrate_only(job,ref,recipes,out),str(out)),"本地校准")
+    def independent_test():
+        if state["busy"]:return
+        folder=filedialog.askdirectory(parent=win,title="选择已锁定校准目录")
+        if folder and messagebox.askyesno("独立测试","本目录只允许尝试一次独立测试；后续优化需新的未使用测试集。继续？",parent=win):
+            run_worker(lambda:(test_locked(folder),folder),"独立测试")
+    def archive():
+        if state["busy"]:return
+        folder=filedialog.askdirectory(parent=win,title="选择已完成独立测试的目录")
+        if not folder:return
+        registry=filedialog.askdirectory(parent=win,title="选择算法版本库目录")
+        if registry:status.set("已保存待审核候选："+str(save_version(folder,registry)))
+    def restore(choice):
+        if state["busy"]:return
+        path=filedialog.askopenfilename(parent=win,title="选择版本 JSON",filetypes=[("JSON","*.json")])
+        if not path:return
+        out=filedialog.asksaveasfilename(parent=win,title="另存任务",defaultextension=".json")
+        if out:export_job(path,job,out,choice);status.set("已另存任务；请在主工作台打开并复核："+out)
     def safe(fn):
         try:fn()
         except Exception as ex:messagebox.showerror("算法实验室",str(ex),parent=win)
-    for title,fn in (("离线候选",lambda:set_recipes(default_proposals(base))),("导出Codex/ChatGPT提示词",export_prompt),("AI视觉建议",ai),("Codex登录状态",check_codex),("校准与测试",local)):
+    for title,fn in (("离线候选",lambda:set_recipes(default_proposals(base))),("导出Codex/ChatGPT提示词",export_prompt),("AI视觉建议",ai),("Codex登录状态",check_codex),("校准并锁定",local),("独立测试",independent_test)):
         ttk.Button(buttons,text=title,command=lambda f=fn:safe(f)).pack(side="left",padx=3)
+    versions=ttk.Frame(win,padding=(10,0,10,8));versions.pack(fill="x")
+    for title,fn in (("保存候选版本",archive),("导出候选任务",lambda:restore("candidate")),("回滚基线任务",lambda:restore("baseline"))):
+        ttk.Button(versions,text=title,command=lambda f=fn:safe(f)).pack(side="left",padx=3)
     def poll():
         try:
             kind,res,err=q.get_nowait();state["busy"]=False
             if err:status.set("失败："+err)
             elif kind=="AI候选":set_recipes(res);status.set("候选已通过结构检查；尚未验证准确性。")
             elif kind=="Codex登录状态":status.set({"chatgpt":"Codex报告已通过ChatGPT登录；实际推理额度仍需验证。","other_auth":"Codex已登录其他认证方式；请在终端切换ChatGPT登录。","not_logged_in":"未登录；请在终端运行 codex login。"}[res])
+            elif kind=="本地校准":
+                r,out=res;k=r["objective"];winner=next(x for x in r["candidates"] if x["id"]==r["selected_id"])
+                status.set(f"锁定候选 {r['selected_id']}：校准 {r['candidates'][0]['metrics'][k]:.3f} → {winner['metrics'][k]:.3f}；尚未测试。目录：{out}")
             else:
                 r,out=res;k=r["objective"];status.set(f"候选 {r['selected_id']}：校准 {r['calibration_baseline'][k]:.3f} → {r['calibration_candidate'][k]:.3f}；测试 {r['test_baseline']['metrics'][k]:.3f} → {r['test_candidate']['metrics'][k]:.3f}。需人工审查。输出：{out}")
         except queue.Empty:pass

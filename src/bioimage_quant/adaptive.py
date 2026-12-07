@@ -99,7 +99,7 @@ def evaluate_recipe(job,entries,parameters):
     metrics={k:mean(mean(r[k] for r in rs) for rs in units.values()) for k in ("object_f1","dice","absolute_count_error")}
     return {"metrics":metrics,"fields":rows,"independent_repeats":len(units)}
 
-def calibrate(job,reference_csv,proposals,output,objective="object_f1"):
+def calibrate_only(job,reference_csv,proposals,output,objective="object_f1"):
     if objective not in ("object_f1","dice"):raise ValueError("Unknown calibration objective")
     base=asdict(Parameters(**job["settings"].get("parameters",{})))
     recipes=[{"parameters":base,"reason":"Unchanged baseline"}]+parse_proposals(proposals,base)
@@ -113,14 +113,43 @@ def calibrate(job,reference_csv,proposals,output,objective="object_f1"):
     valid=[r for r in results if "error" not in r]
     winner=max(valid,key=lambda r:(r["metrics"][objective],-r["id"]))
     locked=copy.deepcopy(job);locked["settings"]["parameters"]=winner["parameters"]
-    # Lock candidate before looking at test metrics; evaluate baseline and winner only.
+    baseline=copy.deepcopy(job);baseline["settings"]["parameters"]=base
+    write_json(output/"baseline_job.json",baseline)
     write_json(output/"locked_job.json",locked)
-    write_json(output/"calibration.json",{"objective":objective,"selected_id":winner["id"],"candidates":results,"source_snapshot":split,"software_version":__version__})
-    test_baseline=evaluate_recipe(job,split["test"],base)
-    test_candidate=test_baseline if winner["id"]==0 else evaluate_recipe(job,split["test"],winner["parameters"])
-    report={"selected_id":winner["id"],"objective":objective,"calibration_baseline":results[0]["metrics"],"calibration_candidate":winner["metrics"],"test_baseline":test_baseline,"test_candidate":test_candidate,"status":"review_required","limitations":"Candidate chosen only on calibration. Test is descriptive and not a release gate. Never retune on this test set; use new independent holdout for subsequent tuning. Caller confirms independent annotations and sampling. No automatic activation."}
+    report={"objective":objective,"selected_id":winner["id"],"candidates":results,"source_snapshot":split,"software_version":__version__,"code_fingerprint":fingerprint(),"status":"locked_not_tested"}
+    write_json(output/"calibration.json",report)
+    write_json(output/"lock.json",{"files":{n:digest((output/n).read_bytes()) for n in ("baseline_job.json","locked_job.json","calibration.json")}})
+    return report
+
+def fingerprint():
+    root=Path(__file__).parent
+    return {n:digest((root/n).read_bytes()) for n in ("adaptive.py","core.py","segmentation.py","cell_assays.py","error_analysis.py","quality.py","assay_runner.py")}
+
+def canonical(value):
+    return json.dumps(value,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode("utf-8")
+
+def verify_lock(output):
+    output=Path(output);lock=json.loads((output/"lock.json").read_text(encoding="utf-8"))
+    names=("baseline_job.json","locked_job.json","calibration.json")
+    if set(lock["files"])!=set(names):raise ValueError("Unexpected lock files")
+    for name,h in lock["files"].items():
+        if digest((output/name).read_bytes())!=h:raise ValueError("Locked calibration files changed: "+name)
+    return [json.loads((output/n).read_text(encoding="utf-8")) for n in names]
+
+def test_locked(output):
+    output=Path(output);base,locked,cal=verify_lock(output)
+    if cal["software_version"]!=__version__ or cal["code_fingerprint"]!=fingerprint():raise ValueError("Algorithm code/version changed; recalibration with fresh holdout required")
+    write_json(output/"test_started.json",{"status":"holdout_attempted","lock_sha256":digest((output/"lock.json").read_bytes())})
+    winner=next(r for r in cal["candidates"] if r["id"]==cal["selected_id"])
+    test_baseline=evaluate_recipe(base,cal["source_snapshot"]["test"],base["settings"]["parameters"])
+    test_candidate=test_baseline if winner["id"]==0 else evaluate_recipe(locked,cal["source_snapshot"]["test"],locked["settings"]["parameters"])
+    report={"selected_id":winner["id"],"objective":cal["objective"],"calibration_baseline":cal["candidates"][0]["metrics"],"calibration_candidate":winner["metrics"],"test_baseline":test_baseline,"test_candidate":test_candidate,"status":"review_required","lock_sha256":digest((output/"lock.json").read_bytes()),"limitations":"Candidate chosen only on calibration. Test is descriptive. Marker prevents accidental reuse only in this folder. Use a new independent holdout for subsequent tuning. No automatic activation."}
     write_json(output/"evaluation.json",report)
     return report
+
+def calibrate(job,reference_csv,proposals,output,objective="object_f1"):
+    calibrate_only(job,reference_csv,proposals,output,objective)
+    return test_locked(output)
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("job");p.add_argument("reference_csv");p.add_argument("--proposals");p.add_argument("--output",required=True);p.add_argument("--objective",choices=("object_f1","dice"),default="object_f1");a=p.parse_args()

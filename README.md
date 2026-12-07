@@ -99,3 +99,5 @@ V0.9.6 development: AI algorithm laboratory for Transwell/colony. Bounded declar
 Optional Codex CLI advisor via existing ChatGPT login, read-only ephemeral structured recipe output. Explicit consent, no direct token access. Actual account authentication/inference not yet tested. API and Codex adapter mock tests included; packaging remains manual-only.
 
 V0.9.7: bounded composable segmentation stages (median RGB, threshold engine, ROI, opening, closing, small-hole filling, instance split), exposed in the normal stained assay and AI recipe whitelist. All new stages default off; original segmentation preserved. No new real-image accuracy claim or automatic package.
+
+V0.9.7: separate calibration/holdout actions, local version snapshots and baseline rollback by exporting a new job. Packaging paused.

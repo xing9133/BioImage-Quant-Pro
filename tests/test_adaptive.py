@@ -66,3 +66,34 @@ def test_mock_codex(monkeypatch):
     assert codex_bridge.status()=="chatgpt"
     assert codex_bridge.advise({},"weak signal",consent=True)["candidates"][0]["parameters"]["threshold"]==.15
     assert len(calls)==3
+
+
+def test_registry_and_lock(tmp_path):
+    from bioimage_quant.adaptive import calibrate_only,test_locked as evaluate_locked
+    from bioimage_quant.recipe_registry import save_version,export_job,load_version
+    cases=[];lines=["group,replicate,field,partition,mask"]
+    for i,(x,partition) in enumerate(((3,"calibration"),(9,"test"))):
+        a=np.full((40,40,3),235,np.uint8);a[5:10,x:x+5]=[130,80,135]
+        m=np.zeros((40,40),np.uint16);m[5:10,x:x+5]=1
+        p=tmp_path/f"img{i}.png";q=tmp_path/f"ref{i}.tif";Image.fromarray(a).save(p);tifffile.imwrite(q,m)
+        cases.append({"group":"g","replicate":f"r{i}","field":"1","image":str(p)})
+        lines.append(f"g,r{i},1,{partition},{q.name}")
+    job={"schema":1,"assay":"transwell","settings":{"parameters":{"threshold":.3,"min_area":5,"pixel_size_um":.7}},"cases":cases}
+    csv=tmp_path/"split.csv";csv.write_text("\n".join(lines))
+    trial=tmp_path/"trial";r=calibrate_only(job,csv,proposal(.15),trial)
+    assert r["status"]=="locked_not_tested" and not (trial/"evaluation.json").exists()
+    assert evaluate_locked(trial)["test_candidate"]["metrics"]["object_f1"]==1
+    with pytest.raises(FileExistsError):evaluate_locked(trial)
+    path=save_version(trial,tmp_path/"registry")
+    assert "img0.png" not in path.read_text()
+    job["settings"]["parameters"]["pixel_size_um"]=.9
+    c=export_job(path,job,tmp_path/"candidate.json","candidate")
+    b=export_job(path,job,tmp_path/"baseline.json","baseline")
+    assert c["settings"]["parameters"]["threshold"]==.15 and b["settings"]["parameters"]["threshold"]==.3
+    assert c["settings"]["parameters"]["pixel_size_um"]==.9
+    with pytest.raises(FileExistsError):export_job(path,job,tmp_path/"baseline.json","baseline")
+    path.write_text("{}")
+    with pytest.raises(ValueError):load_version(path)
+    trial2=tmp_path/"tampered";calibrate_only(job,csv,proposal(.15),trial2)
+    (trial2/"locked_job.json").write_text("{}")
+    with pytest.raises(ValueError):evaluate_locked(trial2)
