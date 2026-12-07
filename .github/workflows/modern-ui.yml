@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - 'src/bioimage_quant/modern_ui.py'
+      - 'src/bioimage_quant/adaptive_ui.py'
+      - 'src/bioimage_quant/adaptive.py'
+      - 'src/bioimage_quant/recipe_registry.py'
       - 'src/bioimage_quant/annotation_ui.py'
       - 'src/bioimage_quant/assay_review.py'
       - 'src/bioimage_quant/sample_manager.py'

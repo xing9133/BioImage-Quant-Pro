@@ -97,3 +97,22 @@ def test_registry_and_lock(tmp_path):
     trial2=tmp_path/"tampered";calibrate_only(job,csv,proposal(.15),trial2)
     (trial2/"locked_job.json").write_text("{}")
     with pytest.raises(ValueError):evaluate_locked(trial2)
+
+
+def test_multiround_is_calibration_only(tmp_path,monkeypatch):
+    from bioimage_quant import adaptive
+    job={"schema":1,"assay":"transwell","settings":{"parameters":{"threshold":.5,"min_area":10}},"cases":[]}
+    monkeypatch.setattr(adaptive,"read_split",lambda *_:{"calibration":["CAL"],"test":["HOLDOUT"]})
+    calls=[]
+    def evaluate(job,entries,parameters):
+        assert entries==["CAL"]
+        calls.append(parameters)
+        score=1-abs(parameters["threshold"]-.2)
+        return {"metrics":{"object_f1":score,"dice":score,"absolute_count_error":1},"fields":[],"independent_repeats":1}
+    monkeypatch.setattr(adaptive,"evaluate_recipe",evaluate)
+    r=adaptive.calibrate_only(job,"unused",proposal(.4),tmp_path/"trial",rounds=3)
+    assert len(r["round_history"])==3
+    assert 3<len(calls)<=25
+    assert r["round_history"][-1]["selected_score"]>r["round_history"][0]["selected_score"]
+    assert not (tmp_path/"trial/evaluation.json").exists()
+    with pytest.raises(ValueError):adaptive.calibrate_only(job,"unused",proposal(.4),tmp_path/"bad",rounds=4)

@@ -15,11 +15,12 @@ def open_adaptive(parent,job):
     base=job["settings"].get("parameters",{});q=queue.Queue();state={"busy":False}
     top=ttk.Frame(win,padding=14);top.pack(fill="x")
     ttk.Label(top,text="算法候选 → 校准 → 独立测试",style="Title.TLabel").pack(anchor="w")
-    ttk.Label(top,text="仅修改白名单参数；不执行AI生成源码，不覆盖原图或当前任务。",wraplength=820).pack(anchor="w")
+    ttk.Label(top,text="首轮可用AI候选，后续最多两轮本地搜索；仅校准集评分，不执行源码。",wraplength=820).pack(anchor="w")
     provider=tk.StringVar(value="codex");model=tk.StringVar(value="deepseek-flash")
     bar=ttk.Frame(win,padding=10);bar.pack(fill="x")
     ttk.Combobox(bar,textvariable=provider,values=["deepseek","openai","codex"],state="readonly",width=12).pack(side="left")
     ttk.Label(bar,text="模型").pack(side="left",padx=6);ttk.Entry(bar,textvariable=model,width=24).pack(side="left")
+    rounds=tk.StringVar(value="2");ttk.Label(bar,text="本地搜索轮数").pack(side="left",padx=6);ttk.Combobox(bar,textvariable=rounds,values=["1","2","3"],state="readonly",width=3).pack(side="left")
     ttk.Label(win,text="识别问题（不要填写患者信息或期望组间趋势）",padding=(12,5)).pack(anchor="w")
     problem=tk.Text(win,height=3,wrap="word");problem.pack(fill="x",padx=12)
     ttk.Label(win,text="候选配置（可编辑JSON，也可导入其他AI生成的配置）",padding=(12,5)).pack(anchor="w")
@@ -64,7 +65,7 @@ def open_adaptive(parent,job):
         dest=filedialog.askdirectory(parent=win,title="选择校准记录输出目录")
         if not dest:return
         out=Path(dest)/datetime.now().strftime("calibration_%Y%m%d_%H%M%S_%f")
-        run_worker(lambda:(calibrate_only(job,ref,recipes,out),str(out)),"本地校准")
+        n=int(rounds.get());run_worker(lambda:(calibrate_only(job,ref,recipes,out,rounds=n),str(out)),"本地校准")
     def independent_test():
         if state["busy"]:return
         folder=filedialog.askdirectory(parent=win,title="选择已锁定校准目录")

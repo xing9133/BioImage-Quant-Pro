@@ -101,3 +101,5 @@ Optional Codex CLI advisor via existing ChatGPT login, read-only ephemeral struc
 V0.9.7: bounded composable segmentation stages (median RGB, threshold engine, ROI, opening, closing, small-hole filling, instance split), exposed in the normal stained assay and AI recipe whitelist. All new stages default off; original segmentation preserved. No new real-image accuracy claim or automatic package.
 
 V0.9.7: separate calibration/holdout actions, local version snapshots and baseline rollback by exporting a new job. Packaging paused.
+
+Bounded iterative local calibration: 1–3 rounds, at most 25 recipes including baseline, history and dependency fingerprint, no holdout feedback. First round may use AI proposals; later rounds deterministic local search. No automatic EXE packaging.
