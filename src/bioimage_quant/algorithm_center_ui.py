@@ -1,10 +1,11 @@
-"""Unified read-only algorithm catalog; no automatic application of candidates."""
+"""Unified algorithm catalog and explicit new-job version export."""
 import json,queue,threading
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from .algorithm_catalog import inventory
 from .workspace import write_json
+from .algorithm_versions import load_directories,save_directories,copy_snapshot,export_selection,export_rollback,read_snapshot
 
 STATUS={"available":"内置可用","user_reviewed_local_candidate":"本地人工审核","candidate_review_required":"候选待审核","invalid":"无效记录"}
 RUNTIME={"current":"版本匹配","revalidation_required":"需重新验证","unknown":"未知"}
@@ -15,6 +16,8 @@ def open_center(parent,job,names):
     ttk.Label(top,text="算法管理中心",style="Title.TLabel").pack(anchor="w")
     ttk.Label(top,text="统一查看内置算法、本地源码及参数版本；版本匹配不等于真实图像验证。",wraplength=850).pack(anchor="w",pady=(4,0))
     state={"directories":[],"report":None,"busy":False,"visible":[]}
+    try:state["directories"]=load_directories()
+    except Exception as exc:messagebox.showwarning("算法库配置","无法读取保存目录："+str(exc),parent=win)
     q=queue.Queue();status=tk.StringVar(value="正在读取内置算法…")
     search=tk.StringVar();kind=tk.StringVar(value="全部");scope=tk.StringVar(value="全部实验")
     bar=ttk.Frame(win,padding=(16,0,16,8));bar.pack(fill="x")
@@ -45,7 +48,7 @@ def open_center(parent,job,names):
             i=len(state["visible"]);state["visible"].append(row)
             tree.insert("","end",iid=str(i),values=(label,KINDS[row["kind"]],STATUS[row["status"]],RUNTIME[row["runtime"]]))
         detail("选择一项算法查看详细信息。未执行候选代码。")
-        status.set(f"显示 {len(state['visible'])} / {len(state['report']['rows'])} 项 · 已选 {len(state['directories'])} 个目录"+(" · 达到扫描上限" if state["report"]["truncated"] else ""))
+        status.set(f"显示 {len(state['visible'])} / {len(state['report']['rows'])} 项 · 已选 {len(state['directories'])} 个目录"+(" · 达到扫描上限" if state["report"]["truncated"] else "")+f" · 不可用目录 {len(state['report'].get('directory_errors',[]))}")
     def select(*args):
         sel=tree.selection()
         if not sel:return
@@ -62,17 +65,57 @@ def open_center(parent,job,names):
     def add():
         if state["busy"]:return
         p=filedialog.askdirectory(parent=win,title="选择本地源码或参数版本目录")
-        if p and p not in state["directories"]:state["directories"].append(p);refresh()
+        if p and p not in state["directories"]:state["directories"]=save_directories([*state["directories"],p]);refresh()
     def clear():
-        if not state["busy"]:state["directories"].clear();refresh()
+        if not state["busy"] and messagebox.askyesno("清空目录","仅移除保存的目录引用，不删除任何算法文件。继续？",parent=win):state["directories"]=save_directories([]);refresh()
     def export():
         if state["busy"] or state["report"] is None:return
         p=filedialog.asksaveasfilename(parent=win,defaultextension=".json",filetypes=[("JSON","*.json")])
         if p:
             try:write_json(Path(p),state["report"]);status.set("已导出算法目录；不含源码正文或API密钥。")
             except Exception as exc:messagebox.showerror("导出失败",str(exc),parent=win)
+    def safe(fn):
+        if state["busy"]:return
+        try:fn()
+        except Exception as exc:messagebox.showerror("算法管理",str(exc),parent=win)
+    def selected():
+        sel=tree.selection()
+        if not sel:raise ValueError("请先选择算法")
+        return state["visible"][int(sel[0])]
+    def import_version():
+        p=filedialog.askopenfilename(parent=win,title="选择内容寻址算法 JSON",filetypes=[("JSON","*.json")])
+        if not p:return
+        kind,entry=read_snapshot(p)
+        if not messagebox.askyesno("导入算法","导入仅复制完整快照，不证明来源可信或通过科研验证。候选仍需人工审查。继续？",parent=win):return
+        dest=filedialog.askdirectory(parent=win,title="选择本地算法库")
+        if not dest:return
+        copy_snapshot(p,dest);state["directories"]=save_directories([*state["directories"],dest]);refresh()
+    def export_version():
+        row=selected()
+        if row["kind"] not in ("source","recipe") or row["status"]=="invalid":raise ValueError("仅完整的源码或参数快照可导出")
+        dest=filedialog.askdirectory(parent=win,title="选择算法快照导出目录")
+        if dest:copy_snapshot(row["path"],dest);status.set("已导出完整版本快照；含原有审核信息，请核查后分享。")
+    def save_task(choice):
+        row=selected()
+        if row["status"]=="invalid":raise ValueError("无效算法不可选用")
+        if row["kind"]=="recipe":
+            message="参数版本缺少完整验证上下文；确认已检查参数、原图及独立测试结果。"
+        else:message="保留当前样本与分析设置，切换指定算法；源码仅在另行授权运行时执行。"
+        if not messagebox.askyesno("另存算法任务",message+" 原任务和既有结果不覆盖。继续？",parent=win):return
+        p=filedialog.asksaveasfilename(parent=win,defaultextension=".json",filetypes=[("JSON","*.json")])
+        if p:export_selection(job,row,p,choice,confirmed=True);status.set("已另存任务；请从主工作台打开："+p)
+    def rollback():
+        if not messagebox.askyesno("恢复内置运行","移除自定义源码引用，保留当前参数与样本。参数版本的精确回退请使用原任务快照。继续？",parent=win):return
+        p=filedialog.asksaveasfilename(parent=win,defaultextension=".json")
+        if p:export_rollback(job,p);status.set("已另存内置运行任务："+p)
+    def backup():
+        p=filedialog.asksaveasfilename(parent=win,defaultextension=".json")
+        if p:write_json(Path(p),job);status.set("已备份当前任务："+p)
     for title,fn in (("添加算法库",add),("清空目录",clear),("刷新",refresh),("导出目录",export)):
-        ttk.Button(bar,text=title,command=fn).pack(side="left",padx=3)
+        ttk.Button(bar,text=title,command=lambda fn=fn:safe(fn)).pack(side="left",padx=3)
+    actions=ttk.Frame(win,padding=(16,4));actions.pack(fill="x")
+    for title,fn in (("导入版本",import_version),("导出版本",export_version),("备份当前任务",backup),("另存候选任务",lambda:save_task("candidate")),("另存基线任务",lambda:save_task("baseline")),("恢复内置运行",rollback)):
+        ttk.Button(actions,text=title,command=lambda fn=fn:safe(fn)).pack(side="left",padx=3)
     ttk.Label(win,textvariable=status,padding=12).pack(fill="x")
     tree.bind("<<TreeviewSelect>>",select)
     for var in (search,kind,scope):var.trace_add("write",render)
