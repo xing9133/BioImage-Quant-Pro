@@ -31,3 +31,25 @@ def tandem_class_scores(reference,prediction):
         a,b=reference.metrics[k],prediction.metrics[k]
         scores["absolute_"+k+"_error"]=abs(a-b) if a is not None and b is not None else None
     return {"metrics":scores,"confusion":confusion,"limitations":"Classes derived from independent masks and fixed overlap definition; not proof of flux."}
+
+def joint_acceptance(rows,tolerance=1e-9):
+    """Conservative engineering gate, advisory only; no activation or registration."""
+    if not rows:raise ValueError("At least one independent test field required")
+    improved=False;issues=[];comparable=0
+    for row in rows:
+        baseline,candidate=row["baseline"],row["candidate"]
+        if set(baseline)!=set(candidate):raise ValueError("Metric keys differ")
+        for k,b in baseline.items():
+            v=candidate[k]
+            if b is None and v is None:continue
+            if b is None or v is None:
+                issues.append({"replicate":row["replicate"],"field":row["field"],"metric":k,"reason":"changed_definedness"})
+                continue
+            comparable+=1
+            delta=(b-v) if k.startswith("absolute_") else (v-b)
+            if delta < -tolerance:
+                issues.append({"replicate":row["replicate"],"field":row["field"],"metric":k,"reason":"degradation"})
+            if delta > tolerance:improved=True
+    return {"status":"review_required_improvement" if comparable and improved and not issues else "retain_baseline",
+            "comparable_field_metrics":comparable,"issues":issues,"strict_improvement":improved,
+            "limitations":"Conservative per-field nondegradation gate; not a scientific validation threshold. No automatic activation."}
