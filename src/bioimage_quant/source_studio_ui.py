@@ -11,6 +11,8 @@ from .source_loop import run_loop
 def open_source_studio(parent,job):
     from .source_nuclear import SOURCE_ASSAYS,NUCLEAR_ASSAYS,NUCLEAR_EXAMPLE
     if job["assay"] not in SOURCE_ASSAYS:raise ValueError("当前实验暂不支持源码优化")
+    from .usage_history import UsageHistory
+    history=UsageHistory()
     win=tk.Toplevel(parent);win.title("AI Algorithm Studio · 候选源码");win.geometry("1000x780");win.minsize(760,580)
     ttk.Label(win,text="AI Algorithm Studio",style="Title.TLabel",padding=12).pack(anchor="w")
     ttk.Label(win,text="候选源码只在独立 Docker Linux 容器运行；需要用户自行安装 Docker 并构建可信镜像。容器不是绝对安全隔离。",wraplength=930,padding=(12,0,12,6)).pack(anchor="w")
@@ -38,7 +40,7 @@ def open_source_studio(parent,job):
         return dict(rounds=n,budget_seconds=m*60 if m else None,request_timeout=t,target_f1=a,target_dice=b,early_stop=early.get())
     def advisor():
         p,m=provider.get(),model.get().strip()
-        if p=="codex":return lambda problem,**kw:suggest_source(problem,assay=job["assay"],**kw)
+        if p=="codex":return lambda problem,**kw:history.call(p,None,lambda desc,**args:suggest_source(desc,assay=job["assay"],**args),problem,**kw)
         url=base_url.get().strip() if p=="compatible" else None
         if p=="compatible":
             from .source_advisor import compatible_endpoint
@@ -46,8 +48,10 @@ def open_source_studio(parent,job):
             if not messagebox.askyesno("第三方服务",f"API Key及授权数据将发送至 {endpoint}。请确认你信任该服务商。继续？",parent=win):return None
         key=simpledialog.askstring("用户API Key",f"{p} API Key，仅本次操作使用",show="*",parent=win)
         if not key:return None
-        return lambda problem,**kw:api_source(p,m,key,problem,base_url=url,assay=job["assay"],**kw)
+        return lambda problem,**kw:history.call(p,m,lambda desc,**args:api_source(p,m,key,desc,base_url=url,assay=job["assay"],**args),problem,reports_usage=True,**kw)
     status=tk.StringVar(value="源码尚未验证，示例不是新AI算法。");ttk.Label(win,textvariable=status,wraplength=930,padding=10).pack(fill="x")
+    usage=tk.StringVar(value="本次窗口 AI 请求：0 · Token：暂无")
+    ttk.Label(win,textvariable=usage,padding=(12,0,12,4)).pack(anchor="w")
     q=queue.Queue();state={"busy":False,"reason":"","cancel":threading.Event()}
     def work(fn,kind):
         if state["busy"]:return
@@ -152,7 +156,13 @@ def open_source_studio(parent,job):
     registry_bar=ttk.Frame(win,padding=(10,0,10,8));registry_bar.pack(fill="x")
     for title,fn in (("生成反馈校准CSV",feedback_csv),("注册审核后源码",register),("导出自定义算法任务",lambda:export_version("candidate")),("回滚原始算法任务",lambda:export_version("baseline"))):
         ttk.Button(registry_bar,text=title,command=lambda f=fn:safe(f)).pack(side="left",padx=3)
+    def export_usage():
+        out=filedialog.asksaveasfilename(parent=win,defaultextension=".json",title="另存本窗口AI调用历史")
+        if out:history.export(out);status.set("已导出调用历史："+out)
+    ttk.Button(more,text="导出AI用量",command=lambda:safe(export_usage)).pack(side="left",padx=3)
     def poll():
+        report=history.snapshot();known=report["known_total_tokens"]
+        usage.set("本次窗口 AI 请求：%d · 已报告 Token：%s · 未报告用量请求：%d"%(report["attempts"],known if known is not None else "未知",report["unknown_usage_calls"]))
         try:
             kind,r,err=q.get_nowait()
             if kind=="进度":status.set(r);win.after(100,poll);return

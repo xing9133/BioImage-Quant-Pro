@@ -127,3 +127,5 @@ V0.9.11: local human-correction feedback library (calibration only), verified ma
 V0.9.12 nuclear source optimization for EdU, IF, TUNEL and multi-marker IF: native 8/16-bit DAPI plane, isolated candidate labels, nucleus-only reference validation, host marker quantification unchanged. Rebuild Docker worker (protocol v2); older images fail closed. No new biological accuracy claim or package.
 
 Synthetic native 16-bit nuclear fixtures test four assays and actual Docker IF registration/batch; marker values checked unchanged from raw signal. Rebuild worker before use.
+
+Source Studio session usage ledger: request attempts, success/failure, provider/model, duration, image count, reported API token counts and unknown usage count; explicit JSON export, no key/prompt/image/source/endpoint. Codex token usage unknown, not estimated billing.

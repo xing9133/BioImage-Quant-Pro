@@ -53,7 +53,7 @@ def compatible_endpoint(base_url):
     if u.scheme!="https" or not u.hostname or u.username or u.password or u.query or u.fragment:raise ValueError("Use HTTPS base URL without credentials, query or fragment")
     return urlunsplit((u.scheme,u.netloc,u.path.rstrip("/")+"/chat/completions","",""))
 
-def api_source(provider,model,key,problem,images=(),consent=False,previous=None,feedback=None,timeout=180,base_url=None,assay="transwell"):
+def api_source(provider,model,key,problem,images=(),consent=False,previous=None,feedback=None,timeout=180,base_url=None,assay="transwell",usage_callback=None):
     """Official provider endpoints; keys in memory only, no automatic image transfer."""
     import re,base64,urllib.request,urllib.error
     from .ai_advisor import ENDPOINTS,NoRedirect
@@ -76,7 +76,10 @@ def api_source(provider,model,key,problem,images=(),consent=False,previous=None,
     except urllib.error.HTTPError as ex:raise ValueError(f"Provider HTTP {ex.code}; check model, key and quota") from None
     except urllib.error.URLError:raise ValueError("Provider network request failed") from None
     if len(raw)>512000:raise ValueError("Provider response too large")
-    try:answer=json.loads(raw)["choices"][0]["message"]["content"]
+    try:
+        response=json.loads(raw)
+        if usage_callback is not None:usage_callback(response.get("usage"))
+        answer=response["choices"][0]["message"]["content"]
     except (ValueError,KeyError,TypeError,IndexError):raise ValueError("Unexpected provider response") from None
     if not isinstance(answer,str):raise ValueError("Expected JSON source response")
     return parse_source_answer(answer)
