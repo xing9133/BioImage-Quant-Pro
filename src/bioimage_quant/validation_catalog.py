@@ -6,7 +6,7 @@ from .workspace import digest
 REPORTS={"source_evaluation.json":"source_holdout","evaluation.json":"recipe_holdout",
          "pair_evaluation.json":"paired_holdout","validation.json":"scalar_reference",
          "comparison.json":"comparison","iteration_report.json":"calibration",
-         "bbbc019_report.json":"public_benchmark"}
+         "bbbc019_report.json":"public_benchmark","campaign_report.json":"validation_campaign"}
 def inspect_run(folder):
     folder=Path(folder)
     rows=[]
@@ -28,6 +28,8 @@ def inspect_run(folder):
         elif kind=="scalar_reference":row["replicate_agreement"]=d.get("replicate_agreement");row["valid_fields"]=d.get("valid_fields");row["expected_fields"]=d.get("expected_fields")
         elif kind=="comparison":row["matched_fields"]=len(d.get("rows",[]));row["failed_fields"]=len(d.get("failures",[]))
         elif kind=="public_benchmark":row["datasets"]=[{k:v for k,v in s.items() if k in ("dataset","evaluated","expected_pairs","mean_dice","median_dice","sha256","error")} for s in d.get("datasets",[])]
+        elif kind=="validation_campaign":
+            row["real_fields_evaluated"]=d.get("real_fields_evaluated");row["synthetic_fields_evaluated"]=d.get("synthetic_fields_evaluated");row["datasets"]=d.get("datasets")
         elif kind=="calibration":row["remote_calls"]=d.get("remote_calls");row["scope"]="calibration_only"
         rows.append(row)
     return {"schema":1,"reports":rows,"limitations":"Report hashes are snapshots, not signatures. Linked files may be absent; independent data and scientific validity require review. No automatic promotion."}
