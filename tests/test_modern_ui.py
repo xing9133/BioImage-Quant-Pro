@@ -95,3 +95,15 @@ def test_compact_window_and_help():
         assert any(isinstance(w,tk.Toplevel) and "中文帮助" in w.title() for w in root.winfo_children())
     finally:
         app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_adaptive_lab_window():
+    import tkinter as tk
+    from bioimage_quant.modern_ui import Workbench
+    root=tk.Tk()
+    try:
+        app=Workbench(root);root.update();app.adaptive_lab();root.update()
+        assert any(isinstance(w,tk.Toplevel) and "算法实验室" in w.title() for w in root.winfo_children())
+    finally:
+        app.tmp.cleanup();root.destroy()

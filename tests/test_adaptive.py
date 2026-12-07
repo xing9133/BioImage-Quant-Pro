@@ -31,3 +31,38 @@ def test_calibration_lock(tmp_path):
     assert job["settings"]["parameters"]["threshold"]==.3
     ref.write_text("\n".join(rows).replace("g,r1,1,test","g,r0,1,test"))
     with pytest.raises(ValueError):read_split(job,ref)
+
+
+def test_mock_api(monkeypatch):
+    import io
+    from bioimage_quant import ai_advisor
+    captured={}
+    class Opener:
+        def open(self,req,timeout):
+            captured.update(url=req.full_url,body=json.loads(req.data),timeout=timeout)
+            return io.BytesIO(json.dumps({"choices":[{"message":{"content":json.dumps(proposal())}}]}).encode())
+    monkeypatch.setattr(ai_advisor.urllib.request,"build_opener",lambda *args:Opener())
+    r=request_proposals("deepseek","deepseek-flash","test-key",{},"weak stain",consent=True)
+    assert r["candidates"][0]["parameters"]["threshold"]==.15
+    assert captured["url"]=="https://api.deepseek.com/chat/completions"
+    assert "test-key" not in json.dumps(captured["body"])
+
+def test_mock_codex(monkeypatch):
+    from types import SimpleNamespace
+    from bioimage_quant import codex_bridge
+    monkeypatch.setattr(codex_bridge,"executable",lambda:"official-codex")
+    monkeypatch.setenv("OPENAI_API_KEY","not-forwarded")
+    calls=[]
+    def run(args,**kw):
+        calls.append(args)
+        assert "OPENAI_API_KEY" not in kw["env"]
+        if args[1:]==["login","status"]:return SimpleNamespace(returncode=0,stdout="Logged in using ChatGPT",stderr="")
+        from pathlib import Path
+        assert args[args.index("--sandbox")+1]=="read-only"
+        assert "--ignore-user-config" in args
+        Path(args[args.index("--output-last-message")+1]).write_text(json.dumps(proposal()))
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(codex_bridge.subprocess,"run",run)
+    assert codex_bridge.status()=="chatgpt"
+    assert codex_bridge.advise({},"weak signal",consent=True)["candidates"][0]["parameters"]["threshold"]==.15
+    assert len(calls)==3
