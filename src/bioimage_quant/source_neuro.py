@@ -11,7 +11,11 @@ PUNCTA_METRICS=("absolute_puncta_area_error_px2","absolute_puncta_raw_integral_e
 
 def puncta_baseline(image,region,settings):
     p=Parameters(min_area=settings.get("min_area",5),seed_distance=settings.get("seed_distance",4),watershed=settings.get("watershed",False),pixel_size_um=settings.get("pixel_size_um"))
-    return separate((image>=_threshold(settings["threshold"],image))&region,p)
+    from .punctate_adaptive import punctate_foreground
+    fg,_=punctate_foreground(image,region,_threshold(settings["threshold"],image),
+        settings.get("threshold_mode","fixed"),settings.get("background_window",31),
+        settings.get("contrast_floor",5.),settings.get("noise_sigma",3.))
+    return separate(fg,p)
 
 def puncta_filter(labels,settings):
     return compact(labels,settings.get("min_area",5))
