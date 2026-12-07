@@ -28,6 +28,7 @@ on:
       - 'src/bioimage_quant/assay_review.py'
       - 'src/bioimage_quant/sample_manager.py'
       - 'src/bioimage_quant/algorithm_catalog.py'
+      - 'src/bioimage_quant/algorithm_versions.py'
       - 'src/bioimage_quant/algorithm_center_ui.py'
       - 'tests/test_algorithm_center_gui.py'
       - 'tests/test_modern_ui.py'
