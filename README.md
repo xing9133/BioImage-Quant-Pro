@@ -137,3 +137,5 @@ Mito source tests: thin branch loss despite high Dice, topology gate, connected-
 V0.9.14: IHC/Masson/Sirius Red custom positive stain segmentation; fixed tissue denominator, independently supplied tissue_mask CSV reference, Dice/area fraction/area error and IHC DAB IOD error; native host quantification preserved. No package.
 
 Synthetic histology tests cover all three stain modes, fixed tissue denominator, IOD invariance and explicit tissue reference requirement; real Docker IHC batch test added. No real-image accuracy claim.
+
+V0.9.15: IBA1 native-plane whole-cell instance source mode; independent whole-cell and soma reference labels; matched-instance centerline/soma Dice, morphology and Sholl errors; no external soma seeds in source mode. No package.

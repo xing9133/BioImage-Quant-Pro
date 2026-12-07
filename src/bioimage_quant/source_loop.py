@@ -8,12 +8,13 @@ from .workspace import digest,write_json
 
 from .source_mito import TOPOLOGY_METRICS
 from .source_histology import HISTO_METRICS,IOD_METRICS
+from .source_microglia import MICRO_METRICS
 METRICS=("dice","object_f1","absolute_count_error")
 ERRORS=("fn","fp","pixel_false_negative","pixel_false_positive","reference_without_substantial_overlap","prediction_without_substantial_overlap","split_reference_candidates","merge_prediction_candidates")
 FAILURES=("candidate_execution_failed","duplicate_source","invalid_proposal")
 
 def summary(score):
-    return {"metrics":{k:float(score["metrics"][k]) for k in (*METRICS,*TOPOLOGY_METRICS,*HISTO_METRICS,*IOD_METRICS) if k in score["metrics"]},
+    return {"metrics":{k:float(score["metrics"][k]) for k in (*METRICS,*TOPOLOGY_METRICS,*HISTO_METRICS,*IOD_METRICS,*MICRO_METRICS) if k in score["metrics"]},
             "error_totals":{k:sum(int(r.get(k,0)) for r in score["fields"]) for k in ERRORS},
             "field_count":len(score["fields"]),"independent_repeats":int(score["independent_repeats"])}
 
@@ -23,9 +24,9 @@ def validate_feedback(d):
         x=d[k]
         if x is None and k=="best":continue
         if not isinstance(x,dict) or set(x)!={"metrics","error_totals","field_count","independent_repeats"}:raise ValueError("Invalid aggregate feedback")
-        if set(x["metrics"]) not in (set(METRICS),set((*METRICS,*TOPOLOGY_METRICS)),set((*METRICS,*HISTO_METRICS)),set((*METRICS,*HISTO_METRICS,*IOD_METRICS))) or set(x["error_totals"])!=set(ERRORS):raise ValueError("Unexpected metric")
+        if set(x["metrics"]) not in (set(METRICS),set((*METRICS,*TOPOLOGY_METRICS)),set((*METRICS,*HISTO_METRICS)),set((*METRICS,*HISTO_METRICS,*IOD_METRICS)),set((*METRICS,*MICRO_METRICS))) or set(x["error_totals"])!=set(ERRORS):raise ValueError("Unexpected metric")
         for m,v in x["metrics"].items():
-            if type(v) not in (float,int) or not math.isfinite(v) or v<0 or (m in ("dice","object_f1","cldice","tissue_dice") and v>1):raise ValueError("Invalid metric")
+            if type(v) not in (float,int) or not math.isfinite(v) or v<0 or (m in ("dice","object_f1","cldice","tissue_dice","instance_cldice","instance_soma_dice") and v>1):raise ValueError("Invalid metric")
         for v in (*x["error_totals"].values(),x["field_count"],x["independent_repeats"]):
             if type(v) is not int or v<0:raise ValueError("Invalid count")
     if d["last_failure"] not in (None,*FAILURES):raise ValueError("Invalid failure category")
@@ -34,6 +35,7 @@ def validate_feedback(d):
 def rank(score):
     m=score["metrics"]
     base=(m["object_f1"],m["dice"],-m["absolute_count_error"])
+    if "instance_cldice" in m:return (m["instance_cldice"],m["instance_soma_dice"],*base,*[-m[k] for k in MICRO_METRICS[2:]])
     if "tissue_dice" in m:return (m["dice"],-m["absolute_positive_fraction_error_pp"],-m["absolute_positive_area_error_px2"],-m.get("absolute_dab_iod_error_od_px2",0))
     if "cldice" in m:return (m["cldice"],*[-m[k] for k in TOPOLOGY_METRICS[1:]],*base)
     return base
@@ -44,7 +46,7 @@ def nondegrading(score,baseline):
     if "tissue_dice" in m:
         # Connected stain regions are not cells; object F1/count are descriptive only.
         return m["dice"]>=b["dice"] and m["tissue_dice"]==b["tissue_dice"] and m["absolute_tissue_area_error_px2"]==b["absolute_tissue_area_error_px2"] and all(m[k]<=b[k] for k in ("absolute_positive_fraction_error_pp","absolute_positive_area_error_px2",*([IOD_METRICS[0]] if IOD_METRICS[0] in b else [])))
-    return all(m[k]>=b[k] if k in ("dice","object_f1","cldice") else m[k]<=b[k] for k in b)
+    return all(m[k]>=b[k] if k in ("dice","object_f1","cldice","instance_cldice","instance_soma_dice") else m[k]<=b[k] for k in b)
 
 def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target_f1=.90,
              target_dice=.90,budget_seconds=600,consent=False,revise=None,predict=None,
@@ -117,7 +119,7 @@ def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target
             if eligible is None or rank(score)>rank(eligible["score"]):eligible=entry
         history.append({"round":number,"status":"scored","source_sha256":sha,"metrics":m,"nondegrading":nondegrading(score,baseline)})
         write_json(out/f"round_{number:02d}_result.json",history[-1])
-        if early_stop and eligible and eligible["score"]["metrics"].get("tissue_dice",eligible["score"]["metrics"]["object_f1"])>=target_f1 and eligible["score"]["metrics"]["dice"]>=target_dice and eligible["score"]["metrics"].get("cldice",1.)>=target_dice:
+        if early_stop and eligible and eligible["score"]["metrics"].get("tissue_dice",eligible["score"]["metrics"]["object_f1"])>=target_f1 and eligible["score"]["metrics"]["dice"]>=target_dice and eligible["score"]["metrics"].get("cldice",1.)>=target_dice and eligible["score"]["metrics"].get("instance_cldice",1.)>=target_dice and eligible["score"]["metrics"].get("instance_soma_dice",1.)>=target_dice:
             stop_reason="calibration_targets_met";break
     report={"status":"locked_not_tested" if eligible else "baseline_retained","stop_reason":stop_reason,"remote_calls":calls,"requested_rounds":rounds,"budget_seconds":budget_seconds,"request_timeout":request_timeout,"early_stop":early_stop,"visual_feedback_enabled":visual_consent,"elapsed_seconds":time.monotonic()-start,"targets":{"object_f1":target_f1,"dice":target_dice},"baseline":baseline,"candidate":eligible["score"] if eligible else None,"selected_round":eligible["round"] if eligible else None,"history":history,"limitations":"Calibration only. Targets are not publication criteria. Budget checked between steps; I/O and cleanup can overrun. No automatic production activation. Baseline retained if no non-degrading improvement. A completed candidate can remain available after cancellation."}
     if job["assay"]=="mitochondria":report["targets"]["cldice"]=target_dice

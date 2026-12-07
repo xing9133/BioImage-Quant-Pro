@@ -131,6 +131,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_filter
         nuclear=job["assay"] in PLANE_ASSAYS
         mito=job["assay"]=="mitochondria"
+        micro=job["assay"]=="microglia"
         from .source_histology import HISTO_ASSAYS,histo_run,histo_filter,reference_tissue,histo_scores,histo_keys
         histo=job["assay"] in HISTO_ASSAYS
         rgb,sha=native_plane(c) if nuclear else load_rgb_local(c["image"])
@@ -152,7 +153,13 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
             ref=histo_filter(job["assay"],ref,{"min_area":1})
         # No reference image or experiment metadata is passed into the worker.
         pred=validate_labels(predict(source,rgb,valid,image_id),valid)
-        if histo:pred=histo_filter(job["assay"],pred,job["settings"])
+        if micro:
+            from .source_microglia import micro_run,micro_reference,micro_scores
+            roi=c.get("roi",job["settings"].get("roi"))
+            ref_result=micro_reference(rgb,job["settings"],roi,exclude,ref,ent)
+            pred_result=micro_run(rgb,job["settings"],roi,exclude,candidate=pred)
+            ref,pred=ref_result.labels,pred_result.labels
+        elif histo:pred=histo_filter(job["assay"],pred,job["settings"])
         elif mito:
             from .source_mito import mito_filter,mito_labels,topology
             pred=mito_filter(pred,job["settings"]);ref=mito_labels(ref)
@@ -169,6 +176,13 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         if mito:
             m.update(topology(ref,pred))
             if artifacts is not None:write_json(folder/"network_metrics.json",{k:v for k,v in m.items() if k=="cldice" or k.startswith("absolute_")})
+        if micro:
+            m.update(micro_scores(ref_result,pred_result))
+            if artifacts is not None:
+                from .source_microglia import MICRO_METRICS
+                write_json(folder/"microglia_metrics.json",{k:m[k] for k in MICRO_METRICS})
+                tifffile.imwrite(folder/"candidate_soma.tif",pred_result.extra["soma_labels"])
+                tifffile.imwrite(folder/"candidate_skeleton.tif",pred_result.extra["skeleton_labels"])
         if histo:
             m.update(histo_scores(job["assay"],ref,pred,tissue_ref,base))
             if artifacts is not None:
@@ -182,11 +196,14 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         from .source_mito import TOPOLOGY_METRICS
         keys+=TOPOLOGY_METRICS
     if job["assay"] in HISTO_ASSAYS:keys+=histo_keys(job["assay"])
+    if job["assay"]=="microglia":
+        from .source_microglia import MICRO_METRICS
+        keys+=MICRO_METRICS
     return {"metrics":{k:mean(mean(r[k] for r in rr) for rr in units.values()) for k in keys},"fields":rows,"independent_repeats":len(units)}
 
 def studio_fingerprint():
     root=Path(__file__).parent
-    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py","source_mito.py","organelle.py","microglia.py","source_histology.py","histology.py","tissue_extra.py")}}
+    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py","source_mito.py","organelle.py","microglia.py","source_histology.py","histology.py","tissue_extra.py","source_microglia.py")}}
 
 def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_predict):
     if len(job["cases"])>MAX_FIELDS:raise ValueError("Source trial limited to 30 fields")

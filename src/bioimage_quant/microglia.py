@@ -105,7 +105,7 @@ def box_metrics(mask,scales=(2,4,8,16,32,64)):
     lac=[r["lacunarity"] for r in rows if r["lacunarity"] is not None]
     return slope,float(np.mean(lac)) if lac else None,rows
 
-def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,seed_distance=12,sholl_step_px=5,sholl_max_px=50,pixel_size_um=None,roi=None,exclude=None,soma_labels=None,corrected_labels=None):
+def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,seed_distance=12,sholl_step_px=5,sholl_max_px=50,pixel_size_um=None,roi=None,exclude=None,soma_labels=None,corrected_labels=None,*,candidate_labels=None,reference_soma=None):
     signal=_plane(signal);t=_threshold(threshold,signal)
     p=Parameters(min_area=min_area,seed_distance=seed_distance,pixel_size_um=pixel_size_um)
     if type(soma_radius) is not int or not 1<=soma_radius<=100:raise ValueError("soma radius must be 1–100 px")
@@ -126,6 +126,11 @@ def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,se
         labels=watershed(-dist,seeds,mask=fg,connectivity=np.ones((3,3),bool)).astype(np.int32)
         labels=compact(labels,min_area)
     else:labels=np.zeros(signal.shape,np.int32)
+    if candidate_labels is not None:
+        if soma_labels is not None:raise ValueError("Source mode does not accept external soma seeds")
+        labels=checked_labels(candidate_labels,region)
+        if reference_soma is None:labels=compact(labels,min_area)
+    if reference_soma is not None and (candidate_labels is None or reference_soma.shape!=labels.shape or np.any(reference_soma&(labels==0))):raise ValueError("Invalid reference soma")
     initial_labels=labels.copy()
     if corrected_labels is not None:labels=checked_labels(corrected_labels,region)
     objects,m=_metrics(labels,region,p)
@@ -136,8 +141,10 @@ def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,se
     for row,prop in zip(objects,regionprops(labels)):
         i=prop.label;sl=prop.slice;mask=labels[sl]==i
         # Soma candidate is the thick core of each final cell; prefer overlap with provided seeds.
-        core=mask&(seeds[sl]>0)
-        if core.any():
+        core=mask&(seeds[sl]>0) if reference_soma is None else mask&reference_soma[sl]
+        if reference_soma is not None:
+            if not core.any():raise ValueError("Missing independent reference soma")
+        elif core.any():
             cc,n=ndi.label(core);counts=np.bincount(cc.ravel());counts[0]=0
             core=cc==np.argmax(counts)
         else:
@@ -164,7 +171,7 @@ def morphology(signal,threshold,soma_threshold=None,soma_radius=3,min_area=20,se
         if core.any():
             cy,cx=np.argwhere(core).mean(axis=0)
             gy,gx=cy+sl[0].start,cx+sl[1].start
-            row.update({"soma_center_y_px":float(gy),"soma_center_x_px":float(gx),"soma_source":source if np.any(core&(seeds[sl]>0)) else "thick core fallback"})
+            row.update({"soma_center_y_px":float(gy),"soma_center_x_px":float(gx),"soma_source":"independent reference soma" if reference_soma is not None else source if np.any(core&(seeds[sl]>0)) else "thick core fallback"})
             # Conservative bound on circle support: distance at nearest pixel minus rounding margin.
             rad=max(0.,float(valid_dist[round(gy),round(gx)])-1.5)
             radii=list(range(sholl_step_px,sholl_max_px+1,sholl_step_px))

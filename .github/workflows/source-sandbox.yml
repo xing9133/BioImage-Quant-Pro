@@ -8,6 +8,7 @@ on:
       - 'src/bioimage_quant/source_nuclear.py'
       - 'src/bioimage_quant/source_mito.py'
       - 'src/bioimage_quant/source_histology.py'
+      - 'src/bioimage_quant/source_microglia.py'
       - 'tests/histology_source_fixture.py'
       - 'tests/mito_source_fixture.py'
       - 'tests/nuclear_source_fixture.py'

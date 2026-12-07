@@ -229,7 +229,21 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         result=golgi(image,corrected_labels=overrides.get("labels"),**config)
     elif assay=="microglia":
         image=read("image");soma=read("soma") if case.get("soma") else None
-        result=morphology(image,soma_labels=soma,corrected_labels=overrides.get("labels"),**config)
+        if plugin is not None:
+            from .source_registry import for_job
+            from .source_studio import docker_predict,validate_labels
+            from .source_microglia import micro_run
+            from .cell_assays import _region
+            if soma is not None:raise ValueError("Source mode does not accept external soma seeds")
+            entry=for_job(assay,settings);region,_=_region(image.shape,config.get("roi"),exclude)
+            pred=validate_labels(docker_predict(entry["source"],image,region,entry["image_id"]),region)
+            result=micro_run(image,settings,config.get("roi"),exclude,candidate=pred,corrected=overrides.get("labels"))
+            result.effective["custom_source"]={"id":plugin["id"],"name":entry["name"],"source_sha256":entry["source_sha256"],"image_id":entry["image_id"],"status":entry["status"],"scope":"microglia_whole_cell_instances"}
+            result.extra["custom_source_snapshot"]=entry
+            result.warnings.append("Candidate whole-cell instances; soma estimated by fixed host algorithm. Verify process ownership and 2D truncation. No activation-state classification.")
+        else:
+            if set(config)&{"candidate_labels","reference_soma"}:raise ValueError("Internal microglia inputs forbidden")
+            result=morphology(image,soma_labels=soma,corrected_labels=overrides.get("labels"),**config)
     elif assay=="abeta":
         image=read("image")
         result=plaques(image,corrected_labels=overrides.get("labels"),**config)

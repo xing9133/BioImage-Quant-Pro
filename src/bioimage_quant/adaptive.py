@@ -53,7 +53,7 @@ def read_split(job,csv_path):
     if not 2<=len(cases)<=MAX_FIELDS:raise ValueError("Require 2–100 fields")
     csv_path=Path(csv_path)
     with csv_path.open(encoding="utf-8-sig",newline="") as fp:rows=list(csv.DictReader(fp))
-    index={};tissues={}
+    index={};tissues={};somas={}
     for r in rows:
         k=_key(r)
         if k in index or r.get("partition") not in ("calibration","test") or not r.get("mask"):raise ValueError("Unique IDs, calibration/test partition and mask required")
@@ -62,6 +62,9 @@ def read_split(job,csv_path):
         if job["assay"] in HISTO_ASSAYS:
             if not r.get("tissue_mask"):raise ValueError("Independent tissue_mask CSV column required for histology")
             t=Path(r["tissue_mask"]);tissues[k]=t if t.is_absolute() else csv_path.parent/t
+        if job["assay"]=="microglia":
+            if not r.get("soma_mask"):raise ValueError("Independent soma_mask CSV column required")
+            s=Path(r["soma_mask"]);somas[k]=s if s.is_absolute() else csv_path.parent/s
     if len(index)!=len(cases) or len({_key(c) for c in cases})!=len(cases) or set(index)!={_key(c) for c in cases}:raise ValueError("Reference rows must exactly match all fields")
     units={};image_hashes={};mask_hashes={};out={"calibration":[],"test":[]}
     for c in cases:
@@ -76,6 +79,9 @@ def read_split(job,csv_path):
         entry={"case":copy.deepcopy(c),"mask":str(mask.resolve()),"image_sha256":ih,"mask_sha256":mh,"exclude_sha256":eh}
         if job["assay"] in HISTO_ASSAYS:
             t=tissues[_key(c)];entry.update(tissue_mask=str(t.resolve()),tissue_mask_sha256=digest(t.read_bytes()))
+        if job["assay"]=="microglia":
+            if c.get("soma"):raise ValueError("Source trial does not accept external soma seeds")
+            s=somas[_key(c)];entry.update(soma_mask=str(s.resolve()),soma_mask_sha256=digest(s.read_bytes()))
         out[partition].append(entry)
     if not all(out.values()):raise ValueError("Both partitions required")
     return out
@@ -88,6 +94,7 @@ def evaluate_recipe(job,entries,parameters):
         from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_baseline
         nuclear=job["assay"] in PLANE_ASSAYS
         mito=job["assay"]=="mitochondria"
+        micro=job["assay"]=="microglia"
         from .source_histology import HISTO_ASSAYS,histo_run,histo_filter,reference_tissue,histo_scores,histo_keys
         histo=job["assay"] in HISTO_ASSAYS
         a,ih=native_plane(c) if nuclear else load_rgb_local(c["image"])
@@ -110,6 +117,10 @@ def evaluate_recipe(job,entries,parameters):
             if mito:
                 from .source_mito import mito_baseline,mito_labels,topology
                 labels=mito_baseline(a,region,cfg);ref=mito_labels(ref)
+            elif micro:
+                from .source_microglia import micro_run,micro_reference,micro_scores
+                ref_result=micro_reference(a,settings,cfg.get("roi"),exclude,ref,ent)
+                res=micro_run(a,settings,cfg.get("roi"),exclude);ref,labels=ref_result.labels,res.labels
             else:labels=nuclear_baseline(a,region,cfg)
         elif histo:
             res=histo_run(job["assay"],a,settings,cfg.get("roi"),exclude);region=res.extra["analysis_region"];labels=res.labels
@@ -119,6 +130,7 @@ def evaluate_recipe(job,entries,parameters):
         if np.any((ref>0)&~region):raise ValueError("Reference foreground outside eligible ROI")
         m,_,_=diagnose(ref,labels)
         if mito:m.update(topology(ref,labels))
+        if micro:m.update(micro_scores(ref_result,res))
         if histo:m.update(histo_scores(job["assay"],ref,labels,tissue_ref,res))
         rows.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],**m})
     # Equal biological-repeat weights; no expected group differences as optimization objective.
@@ -129,6 +141,9 @@ def evaluate_recipe(job,entries,parameters):
         from .source_mito import TOPOLOGY_METRICS
         keys+=TOPOLOGY_METRICS
     if job["assay"] in HISTO_ASSAYS:keys+=histo_keys(job["assay"])
+    if job["assay"]=="microglia":
+        from .source_microglia import MICRO_METRICS
+        keys+=MICRO_METRICS
     metrics={k:mean(mean(r[k] for r in rs) for rs in units.values()) for k in keys}
     return {"metrics":metrics,"fields":rows,"independent_repeats":len(units)}
 

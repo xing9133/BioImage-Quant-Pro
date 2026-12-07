@@ -179,6 +179,7 @@ def open_source_studio(parent,job):
                 m,out=r;b=m["baseline"]["metrics"];c=m["candidate"]["metrics"]
                 msg="F1 基线 %.3f → 候选 %.3f"%(b["object_f1"],c["object_f1"])
                 if "tissue_dice" in c:msg="阳性Dice %.3f → %.3f；固定组织Dice %.3f；阳性面积比例误差 %.2f → %.2f 百分点"%(b["dice"],c["dice"],c["tissue_dice"],b["absolute_positive_fraction_error_pp"],c["absolute_positive_fraction_error_pp"])
+                if "instance_cldice" in c:msg+="；实例clDice %.3f → %.3f；胞体Dice %.3f → %.3f"%(b["instance_cldice"],c["instance_cldice"],b["instance_soma_dice"],c["instance_soma_dice"])
                 if "cldice" in c:msg+="；clDice %.3f → %.3f；长度绝对误差 %.2f → %.2f px"%(b["cldice"],c["cldice"],b["absolute_skeleton_length_error_px"],c["absolute_skeleton_length_error_px"])
                 status.set(msg+"；"+m["status"]+"；"+out)
         except queue.Empty:pass
