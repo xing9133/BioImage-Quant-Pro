@@ -51,7 +51,9 @@ def inspect(job,max_side=1200,bins=128):
             v=s
             for part in path:v=v[part]
             threshold=float(v)
-        channels.append({**desc,"threshold":threshold,"sample":a[::step,::step].copy(),
+        editable=bool(path) and not any(s.get(k) is not None for k in ("source_plugin","pair_sources")) and not any(c.get(k) for k in ("labels_a","labels_b","green_labels","cell_reuse"))
+        if path and path[-1]=="nuclear_threshold" and s.get("nuclear_mode","fixed")!="fixed":editable=False
+        channels.append({**desc,"threshold":threshold,"editable":editable,"sample":a[::step,::step].copy(),
             "sha256":h,"path":str(Path(c[key]).resolve()),"channel":c.get(key+"_channel"),
             "dtype":str(a.dtype),"limit":limit,"lo":float(lo),"hi":float(hi),
             "minimum":int(vals.min()),"maximum":int(vals.max()),"pixels":int(vals.size),
