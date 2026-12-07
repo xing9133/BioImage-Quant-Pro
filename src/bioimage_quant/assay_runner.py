@@ -343,6 +343,11 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         overlay[result.extra["soma_labels"]>0]=[240,165,70]
         overlay[result.extra["skeleton_labels"]>0]=[70,215,255]
         Image.fromarray(overlay).save(out/"soma_skeleton_overlay.png")
+    if assay=="coloc":
+        from .channel_display import composite
+        merge=composite([image,signal],colors=[(0,1,0),(1,0,0)])
+        Image.fromarray(merge).save(out/"marker_merge_overlay.png")
+        result.effective["merge_display"]="A/main green; B/signal red; display only"
     if assay=="puncta_pair":
         from .channel_display import composite
         from PIL import ImageDraw
