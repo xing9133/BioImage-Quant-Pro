@@ -82,6 +82,8 @@ def methods(assay,effective):
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
 def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=False):
+    from .label_reuse import verify
+    reuse=verify(case,assay,settings)
     config=dict(settings);source={}
     plugin=config.pop("source_plugin",None)
     pair_plugins=config.pop("pair_sources",None)
@@ -329,6 +331,14 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         result.warnings.append("Human-corrected labels override automatic segmentation filters; raw channel measurements recomputed.")
     from .specimen_context import add_context
     add_context(result,case,assay,settings)
+    if reuse is not None:
+        if source.get("cells",{}).get("sha256")!=reuse["labels_sha256"]:raise ValueError("Reused labels changed during analysis")
+        for key,locked in reuse["signals"].items():
+            actual=source[key]
+            if actual["sha256"]!=locked["sha256"] or actual.get("channel")!=locked["channel"]:raise ValueError("Reused field changed during analysis")
+        if verify(case,assay,settings)!=reuse:raise ValueError("Reuse provenance changed during analysis")
+        result.effective["cell_reuse"]=reuse
+        result.warnings.append("Reviewed IBA1 labels reused with explicit user alignment attestation; no automatic image registration or proof of cellular identity.")
     out.mkdir(exist_ok=False)
     if correction is not None:
         for name,array in correction["originals"].items():tifffile.imwrite(out/(name+"_original.tif"),array)
