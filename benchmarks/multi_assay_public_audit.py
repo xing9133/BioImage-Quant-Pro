@@ -52,6 +52,7 @@ def row_base(path,raw,a):
     return {"path":path,"sha256":hashlib.sha256(raw).hexdigest(),"shape":list(a.shape),"dtype":str(a.dtype)}
 def lipid(row):
     repo="maxBombrun/lipidDroplets";branch,sha,items=tree(repo);row["tree_sha"]=sha
+    row["image_inventory"]=[{"path":x["path"],"size":x.get("size")} for x in items if Path(x["path"]).suffix.lower() in EXT][:150]
     # Published segmentation script identifies input plate directories and GFP* TIFFs as BODIPY.
     items=[x for x in items if Path(x["path"]).suffix.lower() in (".tif",".tiff") and Path(x["path"]).name.startswith("GFP") and any(p.startswith("plate") for p in PurePosixPath(x["path"]).parts[:-1])]
     row["eligible_paths"]=[x["path"] for x in items]
@@ -74,9 +75,14 @@ def mito(row):
     r=row_base(p,raw,a);r["reference_sha256"]=hashlib.sha256(ref_raw).hexdigest()
     res=organelles(a,threshold=100,min_area=5);x=res.labels>0;y=ref>0
     n=int(x.sum());m=int(y.sum());i=int((x&y).sum())
-    r.update(predicted_area_px2=n,external_mask_area_px2=m,dice=2*i/(n+m) if n+m else 1.,iou=i/(n+m-i) if n+m-i else 1.,
+    r.update(native_percentiles={str(q):float(np.percentile(a,q)) for q in (0,1,50,95,99,100)},predicted_area_px2=n,external_mask_area_px2=m,dice=2*i/(n+m) if n+m else 1.,iou=i/(n+m-i) if n+m-i else 1.,
              predicted_skeleton_pixels=int(skeletonize(x).sum()),external_mask_skeleton_pixels=int(skeletonize(y).sum()),
              reference_kind="external MitoSegNet output; not independent manual ground truth")
+    from skimage.filters import threshold_otsu
+    t=max(100.,float(threshold_otsu(a)))
+    candidate=organelles(a,threshold=t,min_area=5);z=candidate.labels>0
+    nn=int(z.sum());ii=int((z&y).sum())
+    r["development_otsu"]={"threshold_raw":t,"area_px2":nn,"dice_external_mask":2*ii/(nn+m) if nn+m else None,"iou_external_mask":ii/(nn+m-ii) if nn+m-ii else None,"interpretation":"retrospective external algorithm comparison, not independent accuracy"}
     row["images"].append(r)
 def colony(row):
     repo="Nima-Sarfaraz/SoftCount";branch,sha,items=tree(repo);row["tree_sha"]=sha
@@ -92,11 +98,12 @@ def transwell(row):
     row["license"]=m.get("license");row["doi"]=m.get("doi");row["archive_inventory"]=[{k:f.get(k) for k in ("name","size","id")} for f in m["files"]]
     for f in m["files"]:
         if not f["name"].lower().endswith(".zip") or f["size"]>MAX_ARCHIVE:continue
-        b=get(f["downloadUrl"],MAX_ARCHIVE);row["archive_sha256"]=hashlib.sha256(b).hexdigest()
+        b=get("https://figshare.com/ndownloader/files/"+str(f["id"]),MAX_ARCHIVE);row["archive_sha256"]=hashlib.sha256(b).hexdigest()
         if f.get("computed_md5") and hashlib.md5(b).hexdigest()!=f["computed_md5"]:raise ValueError("Archive checksum mismatch")
         with zipfile.ZipFile(io.BytesIO(b)) as z:
             members=[i for i in z.infolist() if not i.is_dir() and not i.filename.startswith("__MACOSX/") and Path(i.filename).suffix.lower() in EXT and i.file_size<=MAX_FILE]
             row["eligible_paths"]=[i.filename for i in members]
+            row["archive_members"]=[i.filename for i in z.infolist() if not i.is_dir()][:200]
             # Explicit assay-name directories only; no guessing from group labels.
             for name,keys in (("migration",("migration","migrate","迁移")),("invasion",("invasion","invasive","侵袭"))):
                 chosen=[i for i in members if any(k in i.filename.casefold() for k in keys)]
