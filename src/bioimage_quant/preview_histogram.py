@@ -3,7 +3,7 @@ import numpy as np
 from .assay_runner import load_plane,load_rgb_local
 from .cell_assays import _plane,_region
 from .core import Parameters
-NATIVE={"threshold","red_threshold","threshold_a","abeta_threshold","nuclear_threshold"}
+NATIVE={"bodipy":"threshold","filipin":"threshold","mitochondria":"threshold","puncta":"threshold","neurite":"threshold","microglia":"threshold","golgi":"threshold","abeta":"threshold","probe_intensity":"threshold","tandem":"red_threshold","coloc":"threshold_a","puncta_pair":"threshold_a","amyloid_spatial":"abeta_threshold","edu":"nuclear_threshold","if":"nuclear_threshold","if_multi":"nuclear_threshold","tunel":"nuclear_threshold"}
 def histogram(job,path,bins=96):
     if len(job["cases"])!=1:raise ValueError("Select one field")
     c=job["cases"][0];s=job["settings"];assay=job["assay"]
@@ -23,9 +23,9 @@ def histogram(job,path,bins=96):
         vals=(np.minimum(a[...,0],a[...,2])-a[...,1])[region]
         lo,hi=-1.,1.;unit="purple_score"
     else:
-        if assay in ("scratch","scratch_pair") or len(path)!=1 or path[-1] not in NATIVE:raise ValueError("This threshold is not a native primary intensity threshold")
+        if len(path)!=1 or NATIVE.get(assay)!=path[-1]:raise ValueError("This threshold is not a native primary intensity threshold")
         a,h=load_plane(c["image"],c.get("image_channel"));a=_plane(a)
         region,_=_region(a.shape,c.get("roi",s.get("roi")),exclude);vals=a[region]
-        lo=0.;hi=max(255.,float(vals.max()),float(s[path[0]] or 0));unit="native_intensity"
+        lo=0.;hi=min(float(np.iinfo(a.dtype).max),max(255.,float(vals.max()),float(s[path[0]] or 0)));unit="native_intensity"
     counts,edges=np.histogram(vals,bins=bins,range=(lo,hi))
     return {"counts":counts.tolist(),"edges":edges.tolist(),"pixels":int(vals.size),"minimum":float(vals.min()),"maximum":float(vals.max()),"unit":unit,"image_sha256":h}
