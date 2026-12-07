@@ -1,0 +1,26 @@
+name: AI 10.8 public scratch validation expansion
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/real-validation-ai108.yml'
+permissions:
+  contents: read
+jobs:
+  fixed-public-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e .
+      - run: python benchmarks/bbbc019_scratch.py --datasets Melanoma HEK293 MDCK
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bbbc019-expanded-reference
+          path: bbbc019_report.json
