@@ -55,10 +55,25 @@ def open_source_studio(parent,job):
     q=queue.Queue();state={"busy":False,"reason":"","cancel":threading.Event()}
     def work(fn,kind):
         if state["busy"]:return
+        from .optimization_tasks import begin,finish
+        remote=kind in ("AI源码建议","自动源码迭代")
+        journal=begin(job["assay"],kind,provider.get() if remote else None,options() if remote else None)
+        before=history.snapshot()["attempts"]
         state["busy"]=True;status.set("执行："+kind)
+        def task_usage():
+            rows=history.snapshot()["rows"][before:]
+            tokens=[r["total_tokens"] for r in rows if r["total_tokens"] is not None]
+            return {"attempts":len(rows),"successful":sum(r["status"]=="success" for r in rows),
+                    "known_total_tokens":sum(tokens) if tokens else None,"unknown_usage_calls":len(rows)-len(tokens)}
         def target():
-            try:q.put((kind,fn(),None))
-            except Exception as ex:q.put((kind,None,str(ex)))
+            try:
+                result=fn();summary=result[0] if isinstance(result,tuple) else result
+                finish(journal,summary,usage=task_usage())
+                q.put((kind,result,None))
+            except Exception as ex:
+                try:finish(journal,failed=True,usage=task_usage())
+                except Exception:pass
+                q.put((kind,None,str(ex)))
         threading.Thread(target=target,daemon=True).start()
     def ask():
         if state["busy"]:return
