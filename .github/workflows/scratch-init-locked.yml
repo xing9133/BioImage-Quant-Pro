@@ -1,0 +1,24 @@
+name: AI 10.8 locked Init cross-subset check
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/scratch-init-locked.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e .
+      - run: python benchmarks/scratch_init_locked.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scratch-init-locked-report
+          path: scratch_init_report.json
