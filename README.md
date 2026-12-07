@@ -107,3 +107,5 @@ Bounded iterative local calibration: 1–3 rounds, at most 25 recipes including 
 V0.9.8 source studio prototype: candidate Python source workspace, isolated Docker evaluation with immutable local image ID, fixed binary labels protocol, host-side metric calculation, calibration/holdout lock. Linux container smoke workflow; no candidate execution in host Python or automatic activation. Packaging paused.
 
 V0.9.8 also adds GUI Algorithm Studio: Codex source suggestion (explicit consent, existing native CLI login), manual prompt/source import, preview, source snapshot, separate container calibration and holdout. Actual remote account inference untested; no automatic execution or promotion. Packaging remains paused.
+
+Source trial now exports per-field candidate label TIFF, overlay, independent-reference error maps/object flags and source hashes, separate calibration and holdout folders. Actual Docker synthetic end-to-end CI added; no new real-image accuracy claim.

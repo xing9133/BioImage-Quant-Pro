@@ -11,7 +11,7 @@ from .assay_runner import load_rgb_local,load_plane
 from .cell_assays import _region
 from .core import Parameters
 from .segmentation import compact
-from .error_analysis import diagnose
+from .error_analysis import diagnose,save_diagnostics
 from .workspace import digest,write_json
 from . import __version__
 
@@ -118,9 +118,10 @@ def fixed_filters(labels,settings):
         if q.area<p.min_area or (settings.get("max_area") is not None and q.area>settings["max_area"]) or (settings.get("min_circularity") is not None and (c is None or c<settings["min_circularity"])) or (settings.get("max_circularity") is not None and (c is None or c>settings["max_circularity"])):drop.append(q.label)
     return compact(np.where(np.isin(labels,drop),0,labels))
 
-def score_source(job,entries,source,image_id,predict=docker_predict):
+def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=None):
     rows=[]
-    for ent in entries:
+    if artifacts is not None:artifacts=Path(artifacts);artifacts.mkdir(exist_ok=False)
+    for index,ent in enumerate(entries,1):
         c=ent["case"];rgb,sha=load_rgb_local(c["image"])
         if sha!=ent["image_sha256"]:raise ValueError("Source changed")
         if c.get("exclude"):
@@ -136,7 +137,16 @@ def score_source(job,entries,source,image_id,predict=docker_predict):
         if ref.shape!=valid.shape or np.any((ref>0)&~valid):raise ValueError("Reference outside eligible ROI")
         # No reference image or experiment metadata is passed into the worker.
         pred=fixed_filters(validate_labels(predict(source,rgb,valid,image_id),valid),job["settings"])
-        m,_,_=diagnose(ref,pred);rows.append({"replicate":c["replicate"],"field":c["field"],**m})
+        if artifacts is not None:
+            folder=artifacts/f"field_{index:03d}"
+            m=save_diagnostics(folder,ref,pred)
+            tifffile.imwrite(folder/"candidate_labels.tif",pred.astype(np.int32))
+            from PIL import Image
+            from .assay_runner import visualize
+            Image.fromarray(visualize(rgb,pred)).save(folder/"candidate_overlay.png")
+            write_json(folder/"source.json",{"image_sha256":sha,"reference_sha256":ent["mask_sha256"],"source_sha256":digest(source.encode("utf-8")),"image_id":image_id,"partition_directory":artifacts.name})
+        else:m,_,_=diagnose(ref,pred)
+        rows.append({"replicate":c["replicate"],"field":c["field"],**m})
     units={}
     for r in rows:units.setdefault(r["replicate"],[]).append(r)
     return {"metrics":{k:mean(mean(r[k] for r in rr) for rr in units.values()) for k in ("dice","object_f1","absolute_count_error")},"fields":rows,"independent_repeats":len(units)}
@@ -150,7 +160,7 @@ def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_
     source=source_from(workspace);split=read_split(job,reference_csv)
     out=Path(output);out.mkdir(parents=True,exist_ok=False)
     baseline=evaluate_recipe(job,split["calibration"],job["settings"].get("parameters",{}))
-    candidate=score_source(job,split["calibration"],source,image_id,predict)
+    candidate=score_source(job,split["calibration"],source,image_id,predict,out/"calibration_diagnostics")
     (out/"candidate.py").write_bytes(source.encode("utf-8"))
     lock={"job":deepcopy(job),"split":split,"image_id":image_id,"source_sha256":digest(source.encode("utf-8")),"fingerprint":studio_fingerprint(),"baseline":baseline,"candidate":candidate,"status":"locked_not_tested"}
     write_json(out/"source_lock.json",lock)
@@ -165,6 +175,6 @@ def test_source(output,predict=docker_predict):
     write_json(out/"test_started.json",{"status":"holdout_attempted","lock_sha256":digest(raw)})
     job=lock["job"];entries=lock["split"]["test"]
     b=evaluate_recipe(job,entries,job["settings"].get("parameters",{}))
-    c=score_source(job,entries,source.decode("utf-8"),lock["image_id"],predict)
+    c=score_source(job,entries,source.decode("utf-8"),lock["image_id"],predict,out/"holdout_diagnostics")
     r={"baseline":b,"candidate":c,"source_sha256":lock["source_sha256"],"image_id":lock["image_id"],"status":"review_required","limitations":"No automatic activation. Holdout marker only prevents accidental repetition in this folder. Docker reduces risk but is not a hardened security guarantee."}
     write_json(out/"source_evaluation.json",r);return r

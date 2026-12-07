@@ -41,6 +41,9 @@ def test_source_trial(tmp_path):
     r=calibrate_source(job,csv,work,out,"sha256:"+"a"*64,prediction)
     assert len(calls)==1 and r["candidate"]["metrics"]["object_f1"]==1
     assert not (out/"source_evaluation.json").exists()
+    assert (out/"calibration_diagnostics/field_001/error_map.png").is_file()
+    assert not (out/"holdout_diagnostics").exists()
     ev=holdout(out,prediction)
     assert len(calls)==2 and ev["candidate"]["metrics"]["object_f1"]==1
+    assert (out/"holdout_diagnostics/field_001/candidate_labels.tif").is_file()
     with pytest.raises(FileExistsError):holdout(out,prediction)

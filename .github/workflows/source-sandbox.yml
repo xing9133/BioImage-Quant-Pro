@@ -21,3 +21,7 @@ jobs:
       - run: pip install -e .
       - run: docker build -t bioimage-candidate:local sandbox
       - run: python tests/docker_source_smoke.py "$(docker image inspect --format '{{.Id}}' bioimage-candidate:local)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-synthetic-e2e
+          path: source-synthetic-e2e.json

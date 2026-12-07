@@ -34,3 +34,31 @@ for source in ("def segment(rgb, eligible):\n    return rgb", "def segment(rgb, 
     except ValueError:pass
     else:raise AssertionError("Invalid/timeout candidate accepted")
 print("DOCKER_SOURCE_SMOKE_PASS")
+
+
+# Full real-container calibration and independent test on explicitly synthetic images.
+from pathlib import Path
+import tempfile,json
+from PIL import Image
+import tifffile
+from bioimage_quant.source_studio import create_workspace,calibrate_source,test_source
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp);cases=[];lines=["group,replicate,field,partition,mask"]
+    for i,(x,part) in enumerate(((3,"calibration"),(9,"test"))):
+        img=np.full((40,40,3),235,np.uint8);img[5:10,x:x+5]=[130,80,135]
+        mask=np.zeros((40,40),np.uint16);mask[5:10,x:x+5]=1
+        p=root/f"img{i}.png";q=root/f"mask{i}.tif";Image.fromarray(img).save(p);tifffile.imwrite(q,mask)
+        cases.append({"group":"SYNTHETIC","replicate":f"r{i}","field":"1","image":str(p)})
+        lines.append(f"SYNTHETIC,r{i},1,{part},{q.name}")
+    csv=root/"split.csv";csv.write_text("\n".join(lines))
+    job={"schema":1,"assay":"transwell","settings":{"parameters":{"threshold":.3,"min_area":5}},"cases":cases}
+    candidate=root/"candidate";create_workspace(candidate)
+    trial=root/"trial";c=calibrate_source(job,csv,candidate,trial,image)
+    assert not (trial/"holdout_diagnostics").exists()
+    ev=test_source(trial)
+    assert c["baseline"]["metrics"]["object_f1"]==0 and ev["candidate"]["metrics"]["object_f1"]==1
+    assert (trial/"calibration_diagnostics/field_001/error_map.png").is_file()
+    assert (trial/"holdout_diagnostics/field_001/candidate_overlay.png").is_file()
+    report={"data":"SYNTHETIC ONLY","container_image_id":image,"source_sha256":ev["source_sha256"],"calibration_baseline":c["baseline"]["metrics"],"calibration_candidate":c["candidate"]["metrics"],"holdout_baseline":ev["baseline"]["metrics"],"holdout_candidate":ev["candidate"]["metrics"],"status":"engineering_e2e_pass"}
+    Path("source-synthetic-e2e.json").write_text(json.dumps(report,indent=2))
+    print(json.dumps(report))
