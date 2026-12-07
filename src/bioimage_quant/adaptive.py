@@ -94,7 +94,7 @@ def evaluate_recipe(job,entries,parameters):
         from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_baseline
         nuclear=job["assay"] in PLANE_ASSAYS
         mito=job["assay"] in ("mitochondria","neurite")
-        puncta=job["assay"]=="puncta"
+        puncta=job["assay"] in ("puncta","bodipy")
         micro=job["assay"]=="microglia"
         from .source_histology import HISTO_ASSAYS,histo_run,histo_filter,reference_tissue,histo_scores,histo_keys
         histo=job["assay"] in HISTO_ASSAYS
@@ -146,7 +146,7 @@ def evaluate_recipe(job,entries,parameters):
     if job["assay"] in ("mitochondria","neurite"):
         from .source_mito import TOPOLOGY_METRICS
         keys+=TOPOLOGY_METRICS
-    if job["assay"]=="puncta":
+    if job["assay"] in ("puncta","bodipy"):
         from .source_neuro import PUNCTA_METRICS
         keys+=PUNCTA_METRICS
     if job["assay"] in HISTO_ASSAYS:keys+=histo_keys(job["assay"])
