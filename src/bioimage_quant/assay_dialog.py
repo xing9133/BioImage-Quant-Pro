@@ -23,7 +23,7 @@ DEFAULTS={
 "probe_intensity":{"background":0.,"threshold":None,"pixel_size_um":None},
 "ratio_image":{"probe":"jc1","background_numerator":0.,"background_denominator":0.,"saturation_limit":.01},
 "golgi":{"threshold":100,"min_area":20,"pixel_size_um":None,"soma_x":None,"soma_y":None,"sholl_step_px":10,"sholl_max_px":100},
-"microglia":{"threshold":100,"soma_radius":3,"min_area":20,"seed_distance":12,"sholl_step_px":5,"sholl_max_px":50,"pixel_size_um":None},
+"microglia":{"threshold":100,"soma_mode":"fixed","soma_radius":3,"min_area":20,"seed_distance":12,"sholl_step_px":5,"sholl_max_px":50,"pixel_size_um":None},
 "abeta":{"threshold":100,"min_area":20,"background":0,"pixel_size_um":None},
 "amyloid_spatial":{"abeta_threshold":100,"iba1_threshold":100,"cd68_threshold":100,"ring_width_px":10,"ring_count":3,"min_plaque_area":20,"pixel_size_um":None},
 "ihc":{"dab_threshold":.2,"tissue_od_threshold":.12},
