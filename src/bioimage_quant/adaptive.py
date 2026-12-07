@@ -206,7 +206,7 @@ def calibrate_only(job,reference_csv,proposals,output,objective="object_f1",roun
 def fingerprint():
     root=Path(__file__).parent
     from importlib.metadata import version
-    files={n:digest((root/n).read_bytes()) for n in ("adaptive.py","core.py","segmentation.py","cell_assays.py","error_analysis.py","quality.py","assay_runner.py","specimen_context.py")}
+    files={n:digest((root/n).read_bytes()) for n in ("adaptive.py","core.py","segmentation.py","cell_assays.py","error_analysis.py","quality.py","assay_runner.py","specimen_context.py","cell_marker_quant.py")}
     return {"source":files,"dependencies":{n:version(n) for n in ("numpy","scipy","scikit-image","opencv-python-headless","Pillow","tifffile")}}
 
 def canonical(value):
