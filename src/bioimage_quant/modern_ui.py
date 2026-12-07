@@ -473,8 +473,8 @@ class Workbench:
             if not messagebox.askyesno("双通道自定义算法","分别使用 "+entries["a"]["name"]+" / "+entries["b"]["name"]+"，在可信 Docker 中运行，不调用AI；须另行验证配对准确性。继续？",parent=self.root):return
             custom=True
         self.cancel_preview_timer();self.running_kind=kind
-        self.busy=True;self.progress.set(0);self.status.set("正在全分辨率预览…" if kind=="preview" else "正在 CPU 分析…")
-        if kind=="preview":
+        self.busy=True;self.progress.set(0);self.status.set("正在全分辨率预览…" if kind in ("preview","local_preview") else "正在 CPU 分析…")
+        if kind in ("preview","local_preview"):
             self.running_preview_signature=json.dumps(d,sort_keys=True,allow_nan=False)
             self.last_preview_attempt=self.running_preview_signature
             self.invalidate_preview()
@@ -482,7 +482,7 @@ class Workbench:
         for b in self.work_buttons:b.state(["disabled"])
         def worker():
             try:
-                r,f=run_job(d,out,lambda i,n:self.events.put(("progress",100*i/n)),review_root=review_root,allow_custom_source=custom)
+                r,f=run_job(d,out,lambda i,n:self.events.put(("progress",100*i/n)),review_root=review_root,allow_custom_source=custom,preview_only=kind in ("preview","local_preview"))
                 self.events.put(("done",(kind,out,len(r),len(f))))
             except Exception as e:self.events.put(("error",str(e)))
         threading.Thread(target=worker,daemon=True).start()
@@ -616,7 +616,7 @@ class Workbench:
                 active=self.running_kind;self.running_kind=None
                 if kind=="error":
                     self.status.set("分析失败："+value)
-                    if active=="preview":
+                    if active in ("preview","local_preview"):
                         shutil.rmtree(self.pending_preview_output,ignore_errors=True)
                         self.schedule_preview()
                     else:messagebox.showerror("分析失败",explain_error(value)+"\n\n技术信息："+value,parent=self.root)
