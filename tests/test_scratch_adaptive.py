@@ -17,3 +17,16 @@ def test_adaptive_pair():
     r=scratch(a,**p);s=scratch(b,**p)
     assert closure(r,s,24)["closure_percent"]>0
     assert r.extra["adaptive_info"]["threshold"] is not None
+
+def test_robust_texture_excluded_pixels_and_native_bit_depth():
+    y,x=np.indices((90,120));a=((x+y)%2*180+30).astype(np.uint8)
+    a[:,12:44]=110
+    excluded=np.zeros_like(a,dtype=bool);excluded[15:30,50:70]=True
+    b=a.copy();b[excluded]=255
+    args=dict(mode="robust_texture",window=15,closing=2,exclude=excluded)
+    aa,_=adaptive_gap(a,**args);bb,_=adaptive_gap(b,**args)
+    cc,_=adaptive_gap(a.astype(np.uint16)*257,**args)
+    assert np.array_equal(aa,bb)
+    assert np.array_equal(aa,cc)
+    assert not aa[excluded].any()
+    assert aa[:,20:34].mean()>.8
