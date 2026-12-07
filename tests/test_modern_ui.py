@@ -107,3 +107,16 @@ def test_adaptive_lab_window():
         assert any(isinstance(w,tk.Toplevel) and "算法实验室" in w.title() for w in root.winfo_children())
     finally:
         app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_source_studio_window():
+    import tkinter as tk
+    from bioimage_quant.modern_ui import Workbench
+    from bioimage_quant.source_studio_ui import open_source_studio
+    root=tk.Tk()
+    try:
+        app=Workbench(root);root.update();open_source_studio(root,app.config());root.update()
+        assert any(isinstance(w,tk.Toplevel) and "Algorithm Studio" in w.title() for w in root.winfo_children())
+    finally:
+        app.tmp.cleanup();root.destroy()

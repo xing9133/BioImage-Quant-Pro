@@ -88,8 +88,12 @@ def open_adaptive(parent,job):
         except Exception as ex:messagebox.showerror("算法实验室",str(ex),parent=win)
     for title,fn in (("离线候选",lambda:set_recipes(default_proposals(base))),("导出Codex/ChatGPT提示词",export_prompt),("AI视觉建议",ai),("Codex登录状态",check_codex),("校准并锁定",local),("独立测试",independent_test)):
         ttk.Button(buttons,text=title,command=lambda f=fn:safe(f)).pack(side="left",padx=3)
+    def open_studio():
+        if state["busy"]:return
+        from .source_studio_ui import open_source_studio
+        open_source_studio(win,job)
     versions=ttk.Frame(win,padding=(10,0,10,8));versions.pack(fill="x")
-    for title,fn in (("保存候选版本",archive),("导出候选任务",lambda:restore("candidate")),("回滚基线任务",lambda:restore("baseline"))):
+    for title,fn in (("保存候选版本",archive),("导出候选任务",lambda:restore("candidate")),("回滚基线任务",lambda:restore("baseline")),("高级源码开发",lambda:open_studio())):
         ttk.Button(versions,text=title,command=lambda f=fn:safe(f)).pack(side="left",padx=3)
     def poll():
         try:

@@ -105,3 +105,5 @@ V0.9.7: separate calibration/holdout actions, local version snapshots and baseli
 Bounded iterative local calibration: 1–3 rounds, at most 25 recipes including baseline, history and dependency fingerprint, no holdout feedback. First round may use AI proposals; later rounds deterministic local search. No automatic EXE packaging.
 
 V0.9.8 source studio prototype: candidate Python source workspace, isolated Docker evaluation with immutable local image ID, fixed binary labels protocol, host-side metric calculation, calibration/holdout lock. Linux container smoke workflow; no candidate execution in host Python or automatic activation. Packaging paused.
+
+V0.9.8 also adds GUI Algorithm Studio: Codex source suggestion (explicit consent, existing native CLI login), manual prompt/source import, preview, source snapshot, separate container calibration and holdout. Actual remote account inference untested; no automatic execution or promotion. Packaging remains paused.
