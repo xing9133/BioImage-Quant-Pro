@@ -318,3 +318,42 @@ def test_recommendation_preview_and_folded_expert_settings(tmp_path,monkeypatch)
         assert "initial_parameter_suggestion" not in app.config()
     finally:
         app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_local_preview_and_histogram_gui(tmp_path,monkeypatch):
+    import time
+    import tkinter as tk
+    from tkinter import ttk
+    import numpy as np
+    import tifffile
+    from bioimage_quant import modern_ui as ui,roi_ui
+    a=np.full((64,64),250,np.uint16);a[8:18,8:18]=800;a[32:42,32:42]=1200
+    p=tmp_path/"lipid.tif";tifffile.imwrite(p,a)
+    root=tk.Tk()
+    monkeypatch.setattr(ui.messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    monkeypatch.setattr(roi_ui,"open_roi",lambda parent,image,initial,on_apply:on_apply([0,0,24,24]))
+    def pump(pred):
+        deadline=time.monotonic()+30
+        while not pred() and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert pred()
+    def walk(w):
+        yield w
+        for child in w.winfo_children():yield from walk(child)
+    try:
+        app=ui.Workbench(root)
+        app.apply_job({"schema":1,"assay":"bodipy","settings":{**defaults("bodipy"),"threshold":400},"cases":[{"group":"G","replicate":"R","field":"F","image":str(p)}]});root.update()
+        app.local_preview();pump(lambda:app.preview_dir is not None and not app.busy)
+        assert "局部预览" in app.status.get()
+        assert not app.current_preview_valid() and "roi" not in app.config()["cases"][0]
+        app.open_histogram();pump(lambda:any(isinstance(w,tk.Toplevel) and "直方图" in w.title() for w in root.winfo_children()))
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and "直方图" in w.title())
+        entry=next(w for w in walk(win) if isinstance(w,ttk.Entry))
+        entry.delete(0,"end");entry.insert(0,"500")
+        next(w for w in walk(win) if isinstance(w,ttk.Button) and w.cget("text")=="应用并预览").invoke()
+        pump(lambda:app.preview_dir is not None and not app.busy)
+        assert app.config()["settings"]["threshold"]==500
+        assert app.current_preview_valid()
+        assert not (app.preview_dir.parent/"results.xlsx").exists()
+    finally:
+        app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
