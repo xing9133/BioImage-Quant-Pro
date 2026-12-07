@@ -103,3 +103,5 @@ V0.9.7: bounded composable segmentation stages (median RGB, threshold engine, RO
 V0.9.7: separate calibration/holdout actions, local version snapshots and baseline rollback by exporting a new job. Packaging paused.
 
 Bounded iterative local calibration: 1–3 rounds, at most 25 recipes including baseline, history and dependency fingerprint, no holdout feedback. First round may use AI proposals; later rounds deterministic local search. No automatic EXE packaging.
+
+V0.9.8 source studio prototype: candidate Python source workspace, isolated Docker evaluation with immutable local image ID, fixed binary labels protocol, host-side metric calculation, calibration/holdout lock. Linux container smoke workflow; no candidate execution in host Python or automatic activation. Packaging paused.

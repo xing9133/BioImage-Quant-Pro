@@ -1,0 +1,23 @@
+name: Candidate source sandbox
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'sandbox/**'
+      - 'src/bioimage_quant/source_studio.py'
+      - 'tests/docker_source_smoke.py'
+      - '.github/workflows/source-sandbox.yml'
+permissions:
+  contents: read
+jobs:
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -e .
+      - run: docker build -t bioimage-candidate:local sandbox
+      - run: python tests/docker_source_smoke.py "$(docker image inspect --format '{{.Id}}' bioimage-candidate:local)"
