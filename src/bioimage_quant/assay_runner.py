@@ -346,7 +346,7 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
         elif k in ("per_cell","branches","sholl","sholl_curve","box_metrics","plaque_rings","pairs","channel_b_objects"):table_csv(out/(k+".csv"),v)
         else:write_json(out/(k+".json"),native(v))
-    adaptive=any(result.effective.get(k,{}).get("mode")=="local_contrast" for k in ("segmentation","red_segmentation","green_segmentation"))
+    adaptive=assay in ("bodipy","tandem") and any(result.effective.get(k,{}).get("mode")=="local_contrast" for k in ("segmentation","red_segmentation","green_segmentation"))
     report={"schema":1,"assay":assay,"algorithm":("custom-source-"+plugin["id"] if plugin is not None else "paired-custom-source-v1" if pair_plugins is not None else assay+"-local-contrast-v1" if adaptive else assay+"-cpu-v1"),"software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":native(result.effective),"metrics":native(result.metrics),"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
     method=methods(assay,result.effective)
     if correction is not None:
