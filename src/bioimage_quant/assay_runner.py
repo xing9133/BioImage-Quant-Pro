@@ -76,14 +76,15 @@ def methods(assay,effective):
     descriptions={"puncta_pair":"Two-channel candidate puncta, maximum-cardinality one-to-one centroid proximity pairing.","neurite":"Thresholded 2D fiber candidate skeleton and graph branch measurements.","live_dead":"Live/dead reporter classification in independent supplied cell masks; ambiguous classes retained.","tunel":"Nuclear TUNEL positivity using recorded nuclear and signal thresholds.","masson":"HSV collagen candidate area relative to OD tissue mask.","sirius_red":"Brightfield red collagen candidate area relative to OD tissue mask.","nissl":"Nissl color candidate objects and tissue-normalized density.","sa_beta_gal":"Blue stain candidate area, not a positive-cell rate.","ttc":"Pale TTC candidate area in explicit hemisphere labels, indirect edema correction.","tandem":"Red-anchored reporter puncta classified by overlap with thresholded green candidates.","probe_intensity":"Native signal intensity over identical valid ROI or supplied cell mask; optional positive area threshold independent of MFI.","mitochondria":"Native mitochondrial signal threshold, connected structures, skeleton graph and shape descriptors.","puncta":"Native punctate signal segmentation, candidate area and intensity, optional cell assignment.","ratio_image":"Ratio of background-corrected native channel sums in identical ROI or supplied cell masks, with saturation checks.","golgi":"Dark foreground candidate segmentation, 2D skeleton and explicit soma-centered Sholl.","microglia":"IBA1 foreground and soma-seeded watershed candidates; calibrated pixel-graph skeleton, branch topology, Sholl and finite-scale box descriptors.","abeta":"Thresholded Aβ plaque candidates, area, size and native fluorescence.","amyloid_spatial":"Registered Aβ/IBA1/CD68 positive masks, 2D overlap and nearest-plaque disjoint distance shells.","ihc":"Two-stain nonnegative H/DAB optical-density unmixing and tissue-normalized DAB positive area, integrated and average OD.","ihc_hscore":"Mean DAB OD in supplied cell masks classified into four intensity grades; H-score weighted 0–300.","oil_red_o":"Red HSV and red-excess thresholds in the analysis ROI.","bodipy":"Native fluorescence threshold and candidate droplet measurement, optional cell-label assignment.","filipin":"Native fluorescence intensity and positive area, optional cell-mask measurements.","nc_auto":"Marker-constrained nuclear-seeded watershed candidate cell masks and nuclear/cytoplasmic intensity ratio.","if_multi":"Shared nuclear masks with native-intensity per-marker fluorescence and pairwise nuclear co-positivity.","if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented using the recorded native-intensity threshold method, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
     if assay=="bodipy" and effective.get("segmentation",{}).get("mode")=="local_contrast":descriptions[assay]="Native fluorescence ROI-masked morphological background correction, residual contrast threshold with MAD noise floor and absolute raw floor, followed by candidate droplet segmentation."
     if assay=="tandem" and any(effective.get(k,{}).get("mode")=="local_contrast" for k in ("red_segmentation","green_segmentation")):descriptions[assay]="Independent native channel foreground modes (fixed or ROI-masked residual contrast), red-anchored green overlap classification; ambiguous objects retained."
-    if "custom_source" in effective:descriptions[assay]="Registered user-reviewed candidate segmentation in offline Docker; host-side fixed object filters and native marker measurements where applicable. Built-in segmentation labels replaced."
+    if "custom_source" in effective and assay=="tandem":descriptions[assay]="Independently registered red and green instance segmentation in offline Docker, followed by locked host overlap classification and native intensity measurement."
+    elif "custom_source" in effective:descriptions[assay]="Registered user-reviewed candidate segmentation in offline Docker; host-side fixed object filters and native marker measurements where applicable. Built-in segmentation labels replaced."
     return f"Images were analyzed locally using BioImage Quant Pro {__version__} (CPU). {descriptions[assay]} Actual settings: {json.dumps(effective,ensure_ascii=False,sort_keys=True)}. Outputs are unreviewed algorithmic estimates; independent validation and visual review are required."
 
 def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=False):
     config=dict(settings);source={}
     plugin=config.pop("source_plugin",None)
     pair_plugins=config.pop("pair_sources",None)
-    if pair_plugins is not None and (assay!="puncta_pair" or not allow_custom_source or plugin is not None):raise ValueError("Explicit paired custom-source authorization required")
+    if pair_plugins is not None and (assay not in ("puncta_pair","tandem") or not allow_custom_source or plugin is not None):raise ValueError("Explicit paired custom-source authorization required")
     from .source_nuclear import SOURCE_ASSAYS,NUCLEAR_ASSAYS
     if plugin is not None and (not allow_custom_source or assay not in SOURCE_ASSAYS):raise ValueError("Custom source requires explicit authorization and supported assay")
     if "candidate_labels" in config:raise ValueError("Candidate labels must come from registered source")
@@ -262,9 +263,20 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
             if Path(case["green_labels"]).resolve() in {Path(case[k]).resolve() for k in ("image","signal")}:
                 raise ValueError("Green label file cannot be the raw signal file")
             green_labels=read("green_labels")
-        result=tandem(image,green,cell_labels=cells,corrected_labels=overrides.get("labels"),corrected_green_labels=overrides.get("green_labels",green_labels),**config)
-        result.effective["green_label_source"]="reviewed correction" if "green_labels" in overrides else "external supplied mask" if green_labels is not None else "algorithm"
-        if green_labels is not None:result.warnings.append("External green labels supplied; independent annotation provenance must be verified. This is not a verified GUI correction.")
+        red_labels=None
+        if pair_plugins is not None:
+            if green_labels is not None:raise ValueError("Registered tandem sources cannot be mixed with external green labels")
+            from .pair_sources import predict_pair
+            from .cell_assays import _region
+            region,_=_region(image.shape,config.get("roi"),exclude)
+            red_labels,green_labels,entries=predict_pair(settings,image,green,region,assay="tandem")
+        result=tandem(image,green,cell_labels=cells,corrected_labels=overrides.get("labels",red_labels),corrected_green_labels=overrides.get("green_labels",green_labels),**config)
+        if pair_plugins is not None:
+            result.effective["custom_source"]={ch:{"id":pair_plugins[ch]["id"],"source_sha256":entries[ch]["source_sha256"],"image_id":entries[ch]["image_id"]} for ch in ("a","b")}
+            result.extra["custom_source_snapshot"]=entries
+            result.warnings.append("Independent registered red and green segmentation sources; joint class accuracy must be validated separately. Native intensity and host overlap rule unchanged.")
+        result.effective["green_label_source"]="reviewed correction" if "green_labels" in overrides else "registered channel source" if pair_plugins is not None else "external supplied mask" if green_labels is not None else "algorithm"
+        if green_labels is not None and pair_plugins is None:result.warnings.append("External green labels supplied; independent annotation provenance must be verified. This is not a verified GUI correction.")
     elif assay=="probe_intensity":
         if correction is not None:raise ValueError("Edit ROI or supplied cell masks, not derived intensity labels")
         image=read("image");cells=read("cells") if case.get("cells") else None
@@ -377,9 +389,9 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
         from .source_registry import for_job
         for_job(assay,settings)
     if settings.get("pair_sources") is not None:
-        if assay!="puncta_pair" or settings.get("source_plugin") is not None or not allow_custom_source:raise ValueError("Explicit paired custom-source authorization required")
+        if assay not in ("puncta_pair","tandem") or settings.get("source_plugin") is not None or not allow_custom_source:raise ValueError("Explicit paired custom-source authorization required")
         from .pair_sources import resolve_sources
-        resolve_sources(settings)
+        resolve_sources(settings,assay)
     keys=set();reps={};paths=set()
     for c in cases:
         for k in ("group","replicate","field","image"):
