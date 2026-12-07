@@ -46,6 +46,7 @@ def default_proposals(base):
 def _key(c):return tuple(c[k] for k in ("group","replicate","field"))
 def read_split(job,csv_path):
     if job.get("schema")!=1 or job.get("assay") not in ("transwell","colony"):raise ValueError("Calibration v1 supports Transwell/colony")
+    if job["settings"].get("source_plugin") is not None:raise ValueError("Use baseline job for calibration, not registered custom source")
     cases=job["cases"]
     if not 2<=len(cases)<=MAX_FIELDS:raise ValueError("Require 2–100 fields")
     csv_path=Path(csv_path)

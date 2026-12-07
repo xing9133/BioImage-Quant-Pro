@@ -54,7 +54,7 @@ def checked_labels(labels,region,binary=False):
     from skimage.measure import label
     return compact(label(a,background=0,connectivity=2))
 
-def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max_circularity=None,assay="transwell",plated_cells=None,corrected_labels=None):
+def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max_circularity=None,assay="transwell",plated_cells=None,corrected_labels=None,candidate_labels=None):
     if image.ndim!=3 or image.shape[-1]!=3 or image.dtype!=np.uint8 or not image.size:raise ValueError("Require RGB uint8")
     if assay not in ("transwell","colony"):raise ValueError("Unknown stained assay")
     if max_area is not None and (type(max_area) is not int or max_area<p.min_area):raise ValueError("Invalid max area")
@@ -67,11 +67,16 @@ def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max
     crop=image[y0:y1,x0:x1]
     if crop.shape[0]*crop.shape[1]>p.max_pixels:raise ValueError("ROI exceeds pixel budget")
     # Compute color threshold on eligible ROI only for fixed modes; Otsu/local use rectangular crop, flag exclusions.
-    raw,used=foreground(crop,p)
     sub=region[y0:y1,x0:x1]
-    from .segmentation import clean_foreground
-    labels0=separate(clean_foreground(raw,p,sub),p)
-    used["mask_pipeline"]={"opening_radius":p.opening_radius,"closing_radius":p.closing_radius,"hole_area":p.hole_area,"order":"median RGB -> threshold -> ROI -> opening -> closing -> fill small holes -> components/watershed"}
+    if candidate_labels is None:
+        raw,used=foreground(crop,p)
+        from .segmentation import clean_foreground
+        labels0=separate(clean_foreground(raw,p,sub),p)
+        used["mask_pipeline"]={"opening_radius":p.opening_radius,"closing_radius":p.closing_radius,"hole_area":p.hole_area,"order":"median RGB -> threshold -> ROI -> opening -> closing -> fill small holes -> components/watershed"}
+    else:
+        from .source_studio import validate_labels
+        labels0=compact(validate_labels(candidate_labels,region)[y0:y1,x0:x1],p.min_area)
+        used={"mode":"registered_source","built_in_threshold_not_used":True}
     reject=np.zeros(int(labels0.max())+1,bool);rejected=[]
     geometry={}
     for prop in regionprops(labels0):
@@ -99,7 +104,7 @@ def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max
             if roi!=(0,0,image.shape[1],image.shape[0]) or exclude is not None:raise ValueError("Plating efficiency requires complete well without exclusions")
             m["plating_efficiency_percent"]=100*len(objects)/plated_cells
     warnings=["Objects are estimates; circularity/area cannot reliably distinguish pores, debris or overlapping colonies.","Review original image and exclusions before publication."]
-    if exclude is not None and p.engine in ("otsu","local"):warnings.append("Adaptive threshold calculated on rectangular ROI, including excluded pixels; exclusions applied before object labeling.")
+    if candidate_labels is None and exclude is not None and p.engine in ("otsu","local"):warnings.append("Adaptive threshold calculated on rectangular ROI, including excluded pixels; exclusions applied before object labeling.")
     return AssayOutput(labels,objects,m,{"assay":assay,"parameters":asdict(p),"effective_threshold":used,"roi":list(roi),"max_area":max_area,"min_circularity":min_circularity,"max_circularity":max_circularity,"plated_cells":plated_cells},warnings,{"roi":region,"rejected_mask":removed,"rejected_objects":rejected})
 
 def scratch(image,threshold,window=15,closing=3,orientation="vertical",roi=None,exclude=None,pixel_size_um=None,corrected_labels=None,mode="fixed",factor=1.):
