@@ -280,3 +280,41 @@ def test_native_threshold_slider_and_exact_entry(tmp_path):
         assert app.preview_dir is None and app.preview_timer is None
     finally:
         app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_recommendation_preview_and_folded_expert_settings(tmp_path,monkeypatch):
+    import time,json
+    import tkinter as tk
+    import numpy as np
+    import tifffile
+    from bioimage_quant import modern_ui as ui
+    a=np.full((48,48),250,np.uint16);a[10:20,10:20]=900
+    p=tmp_path/"lipid.tif";tifffile.imwrite(p,a)
+    root=tk.Tk()
+    monkeypatch.setattr(ui.messagebox,"askyesno",lambda *a,**kw:True)
+    monkeypatch.setattr(ui.messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    try:
+        app=ui.Workbench(root)
+        d={"schema":1,"assay":"bodipy","settings":defaults("bodipy"),"cases":[{"group":"G","replicate":"R","field":"F","image":str(p)}]}
+        app.apply_job(d);root.update()
+        assert not app.advanced_frame.winfo_ismapped()
+        assert app.config()["settings"]==d["settings"]
+        app.show_advanced.set(True);app.toggle_advanced();root.update()
+        assert app.advanced_frame.winfo_ismapped()
+        app.fields[("seed_distance",)][0].set("9")
+        app.show_advanced.set(False);app.toggle_advanced()
+        app.recommend_parameters()
+        deadline=time.monotonic()+30
+        while (app.busy or app.preview_dir is None) and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert not app.busy and app.preview_dir is not None
+        result=app.config()
+        assert result["settings"]["threshold"]==251 and result["settings"]["seed_distance"]==9
+        assert result["initial_parameter_suggestion"]["sources"]["image"]["dtype"]=="uint16"
+        assert app.current_preview_valid()
+        m=json.loads((app.preview_dir/"manifest.json").read_text(encoding="utf-8"))
+        assert m["metrics"]["droplet_candidate_count"]==1
+        app.fields[("threshold",)][0].set("300")
+        assert "initial_parameter_suggestion" not in app.config()
+    finally:
+        app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
