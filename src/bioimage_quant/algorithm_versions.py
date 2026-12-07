@@ -84,6 +84,7 @@ def select_version(job,row,choice="candidate",confirmed=False):
         if assay in ("transwell","colony"):cfg.setdefault("parameters",{})["engine"]="purple" if mode=="default" else mode
         elif assay in ("scratch","scratch_pair"):cfg["mode"]="fixed" if mode=="default" else mode
         elif assay in ("edu","if","if_multi","tunel"):cfg["nuclear_mode"]="fixed" if mode=="default" else mode
+        elif assay=="microglia":cfg["soma_mode"]="fixed" if mode=="default" else mode
         elif assay=="bodipy":cfg["threshold_mode"]="fixed" if mode=="default" else mode
         elif assay=="tandem":cfg.update(red_mode="fixed" if mode=="default" else mode,green_mode="fixed" if mode=="default" else mode)
     else:
