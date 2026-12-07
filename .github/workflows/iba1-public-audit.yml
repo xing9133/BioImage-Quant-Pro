@@ -1,0 +1,25 @@
+name: AI 10.8 public IBA1 source audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'benchmarks/iba1_public_audit.py'
+      - '.github/workflows/iba1-public-audit.yml'
+permissions:
+  contents: read
+jobs:
+  native-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e .
+      - run: python benchmarks/iba1_public_audit.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iba1-source-audit
+          path: iba1_source_audit.json
