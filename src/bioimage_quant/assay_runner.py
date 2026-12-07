@@ -167,6 +167,7 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
     elif assay=="coloc":
         if correction is not None:raise ValueError("Colocalization review requires ROI/threshold recalibration, not label painting")
         image=read("image");signal=read("signal")
+        config.pop("pixel_size_um",None) # used by explicit specimen context, not segmentation
         result=colocalization(image,signal,**config)
     elif assay in ("ihc","masson","sirius_red") and plugin is not None:
         from .source_registry import for_job
