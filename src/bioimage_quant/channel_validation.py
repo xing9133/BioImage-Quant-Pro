@@ -67,15 +67,18 @@ def run(job,reference_csv,output):
                 d["absolute_area_error_percentage_points"]=100*d["absolute_area_error_px2"]/n
             evaluated.append({"group":k[0],"replicate":k[1],"field":k[2],"metrics":metrics})
         except Exception as ex:failures.append({"group":k[0],"replicate":k[1],"field":k[2],"error":str(ex)})
+    expected={}
+    for c in job["cases"]:expected[c["replicate"]]=expected.get(c["replicate"],0)+1
+    complete={r for r,n in expected.items() if sum(x["replicate"]==r for x in evaluated)==n}
     summary={}
     if evaluated:
         for layer in evaluated[0]["metrics"]:
             by={}
             for r in evaluated:
                 v=r["metrics"][layer]["dice"]
-                if v is not None:by.setdefault(r["replicate"],[]).append(v)
+                if v is not None and r["replicate"] in complete:by.setdefault(r["replicate"],[]).append(v)
             summary[layer]={"mean_replicate_dice":mean(mean(v) for v in by.values()) if by else None,"valid_replicates":len(by)}
     report={"status":"review_required" if len(evaluated)==len(job["cases"]) else "incomplete","assay":assay,
             "fields":evaluated,"aggregate":summary,"failures":failures,"reference_hashes":hashes,
-            "limitations":"Binary reference channel/overlap agreement only. Empty/empty Dice undefined. Incomplete replicates may contribute descriptive field means; inspect coverage. No proof of intracellular localization or cell-instance accuracy; no auto acceptance."}
+            "limitations":"Binary reference channel/overlap agreement only. Empty/empty Dice undefined. Only complete replicates contribute to aggregate Dice; undefined empty/empty fields omitted; inspect coverage. No proof of intracellular localization or cell-instance accuracy; no auto acceptance."}
     write_json(out/"channel_evaluation.json",report);return report
