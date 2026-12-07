@@ -154,3 +154,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not fail and old[0]["metrics"]["tissue_area_px2"]==900
     assert old[0]["metrics"]["dab_mean_od_tissue"]==rec[0]["metrics"]["dab_mean_od_tissue"]
     print("HISTOLOGY_SOURCE_PASS",json.dumps({"data":"SYNTHETIC","container":"REAL","baseline":ev["baseline"]["metrics"],"candidate":ev["candidate"]["metrics"],"tissue_area":rec[0]["metrics"]["tissue_area_px2"],"positive_fraction":rec[0]["metrics"]["dab_positive_area_percent_tissue"]}))
+
+
+from microglia_source_fixture import make_microglia_job,SOURCE
+with tempfile.TemporaryDirectory() as tmp:
+    root=Path(tmp);job,csv=make_microglia_job(root)
+    work=root/"candidate";create_workspace(work,SOURCE,assay="microglia")
+    trial=root/"microglia";c=calibrate_source(job,csv,work,trial,image)
+    ev=test_source(trial);entry=register_source(trial,root/"registry","IBA1","CI",True)
+    custom=export_source_job(entry,job,root/"custom.json")
+    rec,fail=run_job(custom,root/"output",allow_custom_source=True)
+    assert not fail and len(rec)==2 and rec[0]["metrics"]["complete_cell_count"]==2
+    base=export_source_job(entry,job,root/"base.json","baseline");old,fail=run_job(base,root/"base")
+    assert not fail and old[0]["metrics"]["complete_cell_mean_skeleton_length_px"]<rec[0]["metrics"]["complete_cell_mean_skeleton_length_px"]
+    assert ev["candidate"]["metrics"]["instance_cldice"]==1 and ev["candidate"]["metrics"]["instance_soma_dice"]==1
+    print("MICROGLIA_SOURCE_PASS",json.dumps({"data":"SYNTHETIC","container":"REAL","baseline":ev["baseline"]["metrics"],"candidate":ev["candidate"]["metrics"],"baseline_mean_length_px":old[0]["metrics"]["complete_cell_mean_skeleton_length_px"],"candidate_mean_length_px":rec[0]["metrics"]["complete_cell_mean_skeleton_length_px"]}))

@@ -70,7 +70,7 @@ def micro_scores(reference,prediction):
     precision=ratio(int(((sk_m>0)&(sk_m==a)).sum()),int((sk_b>0).sum()))
     recall=ratio(int(((sk_a>0)&(sk_a==b_m)).sum()),int((sk_a>0).sum()))
     cl=2*precision*recall/(precision+recall) if precision+recall else 0.
-    if not (sk_a>0).any() and (sk_b>0).any() or not (sk_b>0).any() and (sk_a>0).any():cl=0.
+    if bool((sk_a>0).any())!=bool((sk_b>0).any()):cl=0.
     out={"instance_cldice":cl,"instance_soma_dice":ratio(2*int(((so_a>0)&(so_a==so_m)).sum()),int((so_a>0).sum()+(so_b>0).sum()))}
     for k in DESCRIPTORS:out["absolute_instance_"+k+"_error"]=sum(abs((ra[i][k] if i is not None else 0)-(rb[j][k] if j is not None else 0)) for i,j in pairs)
     def curves(res):
