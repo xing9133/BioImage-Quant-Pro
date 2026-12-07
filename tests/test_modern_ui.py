@@ -256,3 +256,27 @@ def test_live_preview_discards_stale_worker(tmp_path,monkeypatch):
         assert app.current_preview_valid()
     finally:
         release.set();app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_native_threshold_slider_and_exact_entry(tmp_path):
+    import tkinter as tk
+    import numpy as np
+    import tifffile
+    from bioimage_quant.modern_ui import Workbench
+    a=np.full((48,48),250,np.uint16);a[10:20,10:20]=4095
+    p=tmp_path/"native16.tif";tifffile.imwrite(p,a)
+    root=tk.Tk()
+    try:
+        app=Workbench(root)
+        app.apply_job({"schema":1,"assay":"bodipy","settings":defaults("bodipy"),"cases":[{"group":"G","replicate":"R","field":"F","image":str(p)}]})
+        root.update()
+        assert float(app.threshold_slider.cget("to"))==4095
+        app.threshold_slider.set(600);root.update()
+        assert app.config()["settings"]["threshold"]==600
+        app.fields[("threshold",)][0].set("777");root.update()
+        assert float(app.threshold_slider.get())==777
+        assert app.config()["settings"]["threshold"]==777
+        assert app.preview_dir is None and app.preview_timer is None
+    finally:
+        app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
