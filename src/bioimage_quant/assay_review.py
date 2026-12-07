@@ -11,6 +11,7 @@ from .cell_assays import checked_labels
 def baseline(folder):
     folder=Path(folder)
     record=json.loads((folder/"manifest.json").read_text(encoding="utf-8"))
+    if record.get("preview_only"):raise ValueError("Temporary preview cannot be used as formal review baseline")
     if record.get("schema")!=1 or record.get("reviewed") is not False:raise ValueError("Expected automatic Stage 3 bundle")
     for name,h in record["outputs"].items():
         if Path(name).name!=name or digest((folder/name).read_bytes())!=h:raise ValueError("Baseline output hash mismatch")
