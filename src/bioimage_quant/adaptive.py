@@ -93,7 +93,8 @@ def evaluate_recipe(job,entries,parameters):
         c=ent["case"]
         from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_baseline
         nuclear=job["assay"] in PLANE_ASSAYS
-        mito=job["assay"]=="mitochondria"
+        mito=job["assay"] in ("mitochondria","neurite")
+        puncta=job["assay"]=="puncta"
         micro=job["assay"]=="microglia"
         from .source_histology import HISTO_ASSAYS,histo_run,histo_filter,reference_tissue,histo_scores,histo_keys
         histo=job["assay"] in HISTO_ASSAYS
@@ -121,6 +122,10 @@ def evaluate_recipe(job,entries,parameters):
                 from .source_microglia import micro_run,micro_reference,micro_scores
                 ref_result=micro_reference(a,settings,cfg.get("roi"),exclude,ref,ent)
                 res=micro_run(a,settings,cfg.get("roi"),exclude);ref,labels=ref_result.labels,res.labels
+            elif puncta:
+                from .source_neuro import puncta_baseline,puncta_scores
+                from .source_studio import validate_labels
+                ref=validate_labels(ref,region);labels=puncta_baseline(a,region,cfg)
             else:labels=nuclear_baseline(a,region,cfg)
         elif histo:
             res=histo_run(job["assay"],a,settings,cfg.get("roi"),exclude);region=res.extra["analysis_region"];labels=res.labels
@@ -130,6 +135,7 @@ def evaluate_recipe(job,entries,parameters):
         if np.any((ref>0)&~region):raise ValueError("Reference foreground outside eligible ROI")
         m,_,_=diagnose(ref,labels)
         if mito:m.update(topology(ref,labels))
+        if puncta:m.update(puncta_scores(a,ref,labels))
         if micro:m.update(micro_scores(ref_result,res))
         if histo:m.update(histo_scores(job["assay"],ref,labels,tissue_ref,res))
         rows.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],**m})
@@ -137,9 +143,12 @@ def evaluate_recipe(job,entries,parameters):
     units={}
     for r in rows:units.setdefault(r["replicate"],[]).append(r)
     keys=("object_f1","dice","absolute_count_error")
-    if job["assay"]=="mitochondria":
+    if job["assay"] in ("mitochondria","neurite"):
         from .source_mito import TOPOLOGY_METRICS
         keys+=TOPOLOGY_METRICS
+    if job["assay"]=="puncta":
+        from .source_neuro import PUNCTA_METRICS
+        keys+=PUNCTA_METRICS
     if job["assay"] in HISTO_ASSAYS:keys+=histo_keys(job["assay"])
     if job["assay"]=="microglia":
         from .source_microglia import MICRO_METRICS

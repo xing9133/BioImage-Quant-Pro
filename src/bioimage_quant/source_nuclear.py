@@ -4,11 +4,14 @@ from .cell_assays import _region
 from .core import Parameters
 from .segmentation import nuclear_foreground,separate,compact
 NUCLEAR_ASSAYS=("edu","if","tunel","if_multi")
-PLANE_ASSAYS=(*NUCLEAR_ASSAYS,"mitochondria","microglia")
+PLANE_ASSAYS=(*NUCLEAR_ASSAYS,"mitochondria","microglia","neurite","puncta")
 from .source_histology import HISTO_ASSAYS
 SOURCE_ASSAYS=("transwell","colony",*PLANE_ASSAYS,*HISTO_ASSAYS)
 SPECIAL_ASSAYS=(*PLANE_ASSAYS,*HISTO_ASSAYS)
 def source_contract(assay):
+    if assay in ("neurite","puncta"):
+        from .source_neuro import NEURITE_CONTRACT,PUNCTA_CONTRACT,MITO_EXAMPLE
+        return (NEURITE_CONTRACT if assay=="neurite" else PUNCTA_CONTRACT),MITO_EXAMPLE
     if assay=="microglia":
         from .source_microglia import MICRO_CONTRACT,MICRO_EXAMPLE
         return MICRO_CONTRACT,MICRO_EXAMPLE

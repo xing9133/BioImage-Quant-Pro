@@ -193,11 +193,13 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
             from .source_mito import mito_filter
             from .cell_assays import _region
             entry=for_job(assay,settings);region,_=_region(image.shape,config.get("roi"),exclude)
-            predicted=mito_filter(validate_labels(docker_predict(entry["source"],image,region,entry["image_id"]),region),settings)
+            from .source_neuro import puncta_filter
+            raw=validate_labels(docker_predict(entry["source"],image,region,entry["image_id"]),region)
+            predicted=mito_filter(raw,settings) if assay=="mitochondria" else puncta_filter(raw,settings)
             result=organelles(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels",predicted),**config)
-            result.effective["custom_source"]={"id":plugin["id"],"name":entry["name"],"source_sha256":entry["source_sha256"],"image_id":entry["image_id"],"status":entry["status"],"scope":"mitochondrial_network_segmentation"}
+            result.effective["custom_source"]={"id":plugin["id"],"name":entry["name"],"source_sha256":entry["source_sha256"],"image_id":entry["image_id"],"status":entry["status"],"scope":"mitochondrial_network_segmentation" if assay=="mitochondria" else "puncta_instance_segmentation"}
             result.extra["custom_source_snapshot"]=entry
-            result.warnings.append("2D network candidate validated against reference masks only. Native intensities and host graph measurements unchanged; not evidence of fission/fusion rates.")
+            result.warnings.append("Custom candidate validated against reference masks only; native signal preserved. No proof of organelle identity, synaptic contact or dynamic flux.")
         else:result=organelles(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels"),**config)
     elif assay in ("masson","sirius_red","nissl","sa_beta_gal"):
         image=read("image",True);cells=read("cells") if case.get("cells") else None
@@ -208,7 +210,19 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         if correction is not None:raise ValueError("Review both channel thresholds or separate masks")
         image=read("image");signal=read("signal");result=puncta_pair(image,signal,**config)
     elif assay=="neurite":
-        image=read("image");result=neurite(image,corrected_labels=overrides.get("labels"),**config)
+        image=read("image")
+        if plugin is not None:
+            from .source_registry import for_job
+            from .source_studio import docker_predict,validate_labels
+            from .source_mito import mito_filter
+            from .cell_assays import _region
+            entry=for_job(assay,settings);region,_=_region(image.shape,config.get("roi"),exclude)
+            pred=mito_filter(validate_labels(docker_predict(entry["source"],image,region,entry["image_id"]),region),settings)
+            result=neurite(image,corrected_labels=overrides.get("labels",pred),**config)
+            result.effective["custom_source"]={"id":plugin["id"],"name":entry["name"],"source_sha256":entry["source_sha256"],"image_id":entry["image_id"],"status":entry["status"],"scope":"neurite_network_segmentation"}
+            result.extra["custom_source_snapshot"]=entry
+            result.warnings.append("Custom 2D fiber segmentation; not single-neuron tracing or axon/dendrite identity.")
+        else:result=neurite(image,corrected_labels=overrides.get("labels"),**config)
     elif assay=="live_dead":
         if correction is not None:raise ValueError("Edit independent cell masks, not reporter class labels")
         image=read("image");dead=read("signal");cells=read("cells")

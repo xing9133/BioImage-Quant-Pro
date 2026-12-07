@@ -130,7 +130,8 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         c=ent["case"]
         from .source_nuclear import PLANE_ASSAYS,native_plane,nuclear_filter
         nuclear=job["assay"] in PLANE_ASSAYS
-        mito=job["assay"]=="mitochondria"
+        mito=job["assay"] in ("mitochondria","neurite")
+        puncta=job["assay"]=="puncta"
         micro=job["assay"]=="microglia"
         from .source_histology import HISTO_ASSAYS,histo_run,histo_filter,reference_tissue,histo_scores,histo_keys
         histo=job["assay"] in HISTO_ASSAYS
@@ -163,6 +164,9 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         elif mito:
             from .source_mito import mito_filter,mito_labels,topology
             pred=mito_filter(pred,job["settings"]);ref=mito_labels(ref)
+        elif puncta:
+            from .source_neuro import puncta_filter,puncta_scores
+            pred=puncta_filter(pred,job["settings"]);ref=validate_labels(ref,valid)
         else:pred=nuclear_filter(pred,job["settings"]) if nuclear else fixed_filters(pred,job["settings"])
         if artifacts is not None:
             folder=artifacts/f"field_{index:03d}"
@@ -176,6 +180,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
         if mito:
             m.update(topology(ref,pred))
             if artifacts is not None:write_json(folder/"network_metrics.json",{k:v for k,v in m.items() if k=="cldice" or k.startswith("absolute_")})
+        if puncta:m.update(puncta_scores(rgb,ref,pred))
         if micro:
             m.update(micro_scores(ref_result,pred_result))
             if artifacts is not None:
@@ -192,9 +197,12 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
     units={}
     for r in rows:units.setdefault(r["replicate"],[]).append(r)
     keys=("dice","object_f1","absolute_count_error")
-    if job["assay"]=="mitochondria":
+    if job["assay"] in ("mitochondria","neurite"):
         from .source_mito import TOPOLOGY_METRICS
         keys+=TOPOLOGY_METRICS
+    if job["assay"]=="puncta":
+        from .source_neuro import PUNCTA_METRICS
+        keys+=PUNCTA_METRICS
     if job["assay"] in HISTO_ASSAYS:keys+=histo_keys(job["assay"])
     if job["assay"]=="microglia":
         from .source_microglia import MICRO_METRICS
@@ -203,7 +211,7 @@ def score_source(job,entries,source,image_id,predict=docker_predict,artifacts=No
 
 def studio_fingerprint():
     root=Path(__file__).parent
-    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py","source_mito.py","organelle.py","microglia.py","source_histology.py","histology.py","tissue_extra.py","source_microglia.py")}}
+    return {"baseline":fingerprint(),"studio":{n:digest((root/n).read_bytes()) for n in ("source_studio.py","source_loop.py","source_advisor.py","source_registry.py","visual_feedback.py","source_nuclear.py","fluorescence.py","source_mito.py","organelle.py","microglia.py","source_histology.py","histology.py","tissue_extra.py","source_microglia.py","source_neuro.py","neuro_extra.py")}}
 
 def calibrate_source(job,reference_csv,workspace,output,image_id,predict=docker_predict):
     if len(job["cases"])>MAX_FIELDS:raise ValueError("Source trial limited to 30 fields")

@@ -141,3 +141,5 @@ Synthetic histology tests cover all three stain modes, fixed tissue denominator,
 V0.9.15: IBA1 native-plane whole-cell instance source mode; independent whole-cell and soma reference labels; matched-instance centerline/soma Dice, morphology and Sholl errors; no external soma seeds in source mode. No package.
 
 Synthetic IBA1 regression: wrong process ownership despite identical union mask, weak processes, independent soma masks and actual Docker registration/batch/rollback smoke. Not biological validation.
+
+V0.9.16: MAP2/TUJ1 neurite network and single-channel PSD95/Synaptophysin/C1q/LC3 puncta candidate source optimization. Native 8/16-bit planes, separate network vs instance filters, topology and puncta area/raw integrated intensity error gate. No package.
