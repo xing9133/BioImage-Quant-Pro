@@ -121,6 +121,20 @@ def open_center(parent,job,names,on_switch=None):
         write_json(folder/"before.json",job)
         new=export_selection(job,row,folder/"after.json",confirmed=True)
         on_switch(job,new);win.destroy()
+    def restore_backup():
+        if on_switch is None:raise ValueError("当前窗口不支持直接回滚")
+        p=filedialog.askopenfilename(parent=win,title="选择切换前的 before.json",filetypes=[("JSON","*.json")])
+        if not p:return
+        path=Path(p)
+        if path.stat().st_size>16*1024*1024:raise ValueError("任务快照过大")
+        old=json.loads(path.read_text(encoding="utf-8"))
+        if old.get("schema")!=1 or old.get("assay")!=job["assay"] or old.get("cases")!=job["cases"] or not isinstance(old.get("settings"),dict):raise ValueError("回滚快照必须匹配当前实验与样本")
+        if not messagebox.askyesno("回滚确认","恢复备份的完整参数与算法引用；运行时仍执行兼容性和授权检查。先另存当前任务。继续？",parent=win):return
+        dest=filedialog.askdirectory(parent=win,title="选择回滚前后任务保存目录")
+        if not dest:return
+        folder=Path(dest)/datetime.now().strftime("algorithm_rollback_%Y%m%d_%H%M%S_%f");folder.mkdir(exist_ok=False)
+        write_json(folder/"before.json",job);write_json(folder/"after.json",old)
+        on_switch(job,old);win.destroy()
     def backup():
         p=filedialog.asksaveasfilename(parent=win,defaultextension=".json")
         if p:write_json(Path(p),job);status.set("已备份当前任务："+p)
@@ -129,7 +143,10 @@ def open_center(parent,job,names,on_switch=None):
     actions=ttk.Frame(win,padding=(16,4));actions.pack(fill="x")
     for title,fn in (("导入版本",import_version),("导出版本",export_version),("备份当前任务",backup),("另存候选任务",lambda:save_task("candidate")),("另存基线任务",lambda:save_task("baseline")),("恢复内置运行",rollback)):
         ttk.Button(actions,text=title,command=lambda fn=fn:safe(fn)).pack(side="left",padx=3)
-    if on_switch is not None:ttk.Button(actions,text="备份并切换",style="Accent.TButton",command=lambda:safe(switch_current)).pack(side="left",padx=3)
+    if on_switch is not None:
+        switches=ttk.Frame(win,padding=(16,4));switches.pack(fill="x")
+        ttk.Button(switches,text="备份并切换",style="Accent.TButton",command=lambda:safe(switch_current)).pack(side="left",padx=3)
+        ttk.Button(switches,text="从备份回滚",command=lambda:safe(restore_backup)).pack(side="left",padx=3)
     ttk.Label(win,textvariable=status,padding=12).pack(fill="x")
     tree.bind("<<TreeviewSelect>>",select)
     for var in (search,kind,scope):var.trace_add("write",render)
