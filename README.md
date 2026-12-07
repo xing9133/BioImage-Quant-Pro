@@ -113,3 +113,5 @@ Source trial now exports per-field candidate label TIFF, overlay, independent-re
 V0.9.9: opt-in bounded source iteration (initial candidate plus up to two Codex revisions), aggregate calibration-only feedback, baseline non-degradation gate, separate holdout, cooperative stop. No automatic production activation or packaging. Actual account inference untested.
 
 Automatic source iteration GUI with explicit consent, progress and cooperative stop. Real-container synthetic two-round smoke uses mocked advisor, not live Codex. Packaging remains disabled on pushes.
+
+Source Studio budget is user-configurable: positive total candidate count, optional total soft deadline (0 in UI = none), request timeout 1–1800s, targets and early-stop switch. Default GUI 5 candidates, 20 min. Own Codex login or official OpenAI/DeepSeek API key (memory-only) for source generation and revision. Provider/model compatibility and quota require live user testing. No packaging.

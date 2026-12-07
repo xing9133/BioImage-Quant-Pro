@@ -39,13 +39,15 @@ def nondegrading(score,baseline):
 
 def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target_f1=.90,
              target_dice=.90,budget_seconds=600,consent=False,revise=None,predict=None,
-             progress=None,cancel=None):
-    """Initial source plus <=2 revisions. Deadline checked between steps.
+             progress=None,cancel=None,request_timeout=180,early_stop=True):
+    """Initial source plus user-selected number of revisions. Deadline checked between steps.
     Only aggregate calibration feedback sent, no automatic image transfer.
     """
     if consent is not True:raise ValueError("Explicit consent to remote revision and isolated execution required")
-    if type(rounds) is not int or not 1<=rounds<=3:raise ValueError("Require 1–3 candidates")
-    if type(budget_seconds) is not int or not 30<=budget_seconds<=900:raise ValueError("Budget 30–900 seconds")
+    if type(rounds) is not int or rounds<1:raise ValueError("Candidate count must be a positive integer")
+    if budget_seconds is not None and (type(budget_seconds) is not int or budget_seconds<30):raise ValueError("Budget must be at least 30 seconds or None")
+    if type(request_timeout) is not int or not 1<=request_timeout<=1800:raise ValueError("Request timeout must be 1–1800 seconds")
+    if type(early_stop) is not bool:raise ValueError("early_stop must be boolean")
     if any(type(v) not in (int,float) or not math.isfinite(v) or not 0<v<=1 for v in (target_f1,target_dice)):raise ValueError("Invalid target")
     if not isinstance(problem,str) or len(problem)>2500:raise ValueError("Invalid problem")
     if not isinstance(image_id,str) or not IMAGE_ID.fullmatch(image_id):raise ValueError("Immutable image ID required")
@@ -54,8 +56,8 @@ def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target
     split=read_split(job,reference_csv)
     if len(split["calibration"])>12:raise ValueError("Automatic iteration limited to 12 calibration fields")
     out=Path(output);out.mkdir(parents=True,exist_ok=False)
-    start=time.monotonic();deadline=start+budget_seconds
-    def remaining():return int(deadline-time.monotonic())
+    start=time.monotonic();deadline=None if budget_seconds is None else start+budget_seconds
+    def remaining():return max(request_timeout,45) if deadline is None else int(deadline-time.monotonic())
     def stopped():return (cancel is not None and cancel.is_set()) or remaining()<1
     def bounded_predict(s,a,r,i):
         if stopped():raise TimeoutError("Trial stopped")
@@ -75,7 +77,7 @@ def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target
             feedback=validate_feedback({"baseline":bs,"best":summary(best["score"]) if best else None,"last_failure":failure})
             calls+=1
             try:
-                answer=revise(best["source"] if best else current,feedback,min(180,max(1,remaining())))
+                answer=revise(best["source"] if best else current,feedback,min(request_timeout,max(1,remaining())))
                 if not isinstance(answer,dict) or set(answer)!={"source","reason"} or not isinstance(answer["reason"],str) or len(answer["reason"])>2000:raise ValueError("Invalid answer")
                 inspect_source(answer["source"]);current=answer["source"];reason=answer["reason"]
             except Exception:
@@ -100,9 +102,9 @@ def run_loop(job,reference_csv,source,output,image_id,problem="",rounds=3,target
             if eligible is None or rank(score)>rank(eligible["score"]):eligible=entry
         history.append({"round":number,"status":"scored","source_sha256":sha,"metrics":m,"nondegrading":nondegrading(score,baseline)})
         write_json(out/f"round_{number:02d}_result.json",history[-1])
-        if eligible and eligible["score"]["metrics"]["object_f1"]>=target_f1 and eligible["score"]["metrics"]["dice"]>=target_dice:
+        if early_stop and eligible and eligible["score"]["metrics"]["object_f1"]>=target_f1 and eligible["score"]["metrics"]["dice"]>=target_dice:
             stop_reason="calibration_targets_met";break
-    report={"status":"locked_not_tested" if eligible else "baseline_retained","stop_reason":stop_reason,"remote_calls":calls,"requested_rounds":rounds,"budget_seconds":budget_seconds,"elapsed_seconds":time.monotonic()-start,"targets":{"object_f1":target_f1,"dice":target_dice},"baseline":baseline,"candidate":eligible["score"] if eligible else None,"selected_round":eligible["round"] if eligible else None,"history":history,"limitations":"Calibration only. Targets are not publication criteria. Budget checked between steps; I/O and cleanup can overrun. No automatic production activation. Baseline retained if no non-degrading improvement. A completed candidate can remain available after cancellation."}
+    report={"status":"locked_not_tested" if eligible else "baseline_retained","stop_reason":stop_reason,"remote_calls":calls,"requested_rounds":rounds,"budget_seconds":budget_seconds,"request_timeout":request_timeout,"early_stop":early_stop,"elapsed_seconds":time.monotonic()-start,"targets":{"object_f1":target_f1,"dice":target_dice},"baseline":baseline,"candidate":eligible["score"] if eligible else None,"selected_round":eligible["round"] if eligible else None,"history":history,"limitations":"Calibration only. Targets are not publication criteria. Budget checked between steps; I/O and cleanup can overrun. No automatic production activation. Baseline retained if no non-degrading improvement. A completed candidate can remain available after cancellation."}
     if eligible:lock_candidate(out,job,split,eligible["source"],image_id,baseline,eligible["score"])
     write_json(out/"iteration_report.json",report)
     return report

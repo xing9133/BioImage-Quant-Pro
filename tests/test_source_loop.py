@@ -42,3 +42,13 @@ def test_no_improvement_and_duplicate(tmp_path):
     assert not (out/"source_lock.json").exists()
     with pytest.raises(ValueError):run_loop(job,csv,bad,tmp_path/"bad","sha256:"+"a"*64)
     with pytest.raises(ValueError):validate_feedback({"baseline":{},"best":None,"last_failure":None})
+
+
+def test_user_budget(tmp_path):
+    job,csv=fixture(tmp_path);bad=EXAMPLE.replace(".15",".8");calls=[]
+    def revision(s,feedback,t):
+        calls.append(t)
+        return {"source":bad,"reason":"duplicate"}
+    r=run_loop(job,csv,bad,tmp_path/"flex","sha256:"+"a"*64,rounds=7,budget_seconds=None,request_timeout=240,early_stop=False,consent=True,revise=revision,predict=predictor)
+    assert r["remote_calls"]==6 and calls==[240]*6
+    assert r["budget_seconds"] is None and r["early_stop"] is False

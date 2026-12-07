@@ -1,11 +1,11 @@
 """Explicit candidate preview, workspace export, sandboxed calibration and holdout."""
 import tkinter as tk
-from tkinter import ttk,filedialog,messagebox
+from tkinter import ttk,filedialog,messagebox,simpledialog
 import queue,threading
 from datetime import datetime
 from pathlib import Path
 from .source_studio import EXAMPLE,create_workspace,calibrate_source,test_source
-from .source_advisor import suggest_source,source_prompt
+from .source_advisor import suggest_source,source_prompt,api_source
 from .source_loop import run_loop
 
 def open_source_studio(parent,job):
@@ -19,6 +19,25 @@ def open_source_studio(parent,job):
     editor=tk.Text(win,wrap="none",height=16,font=("Consolas",10));editor.pack(fill="both",expand=True,padx=12);editor.insert("1.0",EXAMPLE)
     image=tk.StringVar();row=ttk.Frame(win,padding=12);row.pack(fill="x")
     ttk.Label(row,text="本地可信镜像 ID (sha256:...)").pack(side="left");ttk.Entry(row,textvariable=image).pack(side="left",fill="x",expand=True,padx=5)
+    provider=tk.StringVar(value="codex");model=tk.StringVar(value="deepseek-flash")
+    rounds=tk.StringVar(value="5");minutes=tk.StringVar(value="20");timeout=tk.StringVar(value="180");early=tk.BooleanVar(value=True);f1=tk.StringVar(value=".90");dice=tk.StringVar(value=".90")
+    settings=ttk.LabelFrame(win,text="AI 引擎与用户预算",padding=6);settings.pack(fill="x",padx=12)
+    for label,var,col in (("模型",model,2),("候选总数",rounds,4),("总预算分钟（0不限）",minutes,6)):
+        ttk.Label(settings,text=label).grid(row=0,column=col,sticky="w");ttk.Entry(settings,textvariable=var,width=17 if col==2 else 6).grid(row=0,column=col+1,padx=4)
+    ttk.Label(settings,text="引擎").grid(row=0,column=0);ttk.Combobox(settings,textvariable=provider,values=["codex","openai","deepseek"],state="readonly",width=10).grid(row=0,column=1,padx=4)
+    for label,var,col in (("请求超时秒",timeout,0),("目标F1",f1,2),("目标Dice",dice,4)):
+        ttk.Label(settings,text=label).grid(row=1,column=col,sticky="w");ttk.Entry(settings,textvariable=var,width=6).grid(row=1,column=col+1,padx=4)
+    ttk.Checkbutton(settings,text="达标提前停止",variable=early).grid(row=1,column=6,columnspan=2,sticky="w")
+    def options():
+        n=int(rounds.get());m=int(minutes.get());t=int(timeout.get());a=float(f1.get());b=float(dice.get())
+        if n<1 or m<0 or not 1<=t<=1800 or not 0<a<=1 or not 0<b<=1:raise ValueError("请检查预算和目标")
+        return dict(rounds=n,budget_seconds=m*60 if m else None,request_timeout=t,target_f1=a,target_dice=b,early_stop=early.get())
+    def advisor():
+        p,m=provider.get(),model.get().strip()
+        if p=="codex":return suggest_source
+        key=simpledialog.askstring("用户API Key",f"{p} API Key，仅本次操作使用",show="*",parent=win)
+        if not key:return None
+        return lambda problem,**kw:api_source(p,m,key,problem,**kw)
     status=tk.StringVar(value="源码尚未验证，示例不是新AI算法。");ttk.Label(win,textvariable=status,wraplength=930,padding=10).pack(fill="x")
     q=queue.Queue();state={"busy":False,"reason":"","cancel":threading.Event()}
     def work(fn,kind):
@@ -32,9 +51,10 @@ def open_source_studio(parent,job):
         if state["busy"]:return
         images=filedialog.askopenfilenames(parent=win,title="最多两张去标识化校准预览",filetypes=[("PNG/JPEG","*.png *.jpg *.jpeg")])
         if len(images)>2:raise ValueError("最多两张")
-        if not messagebox.askyesno("Codex源码建议","调用已登录的本机Codex CLI，将发送说明及选定校准预览。可能消耗额度；只读CLI不是完整安全隔离。确认内容获准外发且无敏感数据？",parent=win):return
+        if not messagebox.askyesno("AI源码建议",f"调用 {provider.get()}，发送说明及选定校准预览，使用你自己的API或订阅额度。确认内容可外发？",parent=win):return
         desc=problem.get("1.0","end").strip()
-        work(lambda:suggest_source(desc,images,consent=True),"Codex源码建议")
+        fn=advisor();t=options()["request_timeout"]
+        if fn:work(lambda:fn(desc,images=images,consent=True,timeout=t),"AI源码建议")
     def export_prompt():
         path=filedialog.asksaveasfilename(parent=win,defaultextension=".txt")
         if path:
@@ -69,10 +89,14 @@ def open_source_studio(parent,job):
         if not ref:return
         dest=filedialog.askdirectory(parent=win,title="选择迭代输出父目录")
         if not dest:return
-        if not messagebox.askyesno("高级自动源码迭代","执行编辑区初始源码，最多请求Codex两次修订。仅发送候选源码、问题说明及校准集汇总误差；不自动发送图像。确认源码和描述可外发。后续AI源码未经逐轮人工审阅，将在可信Docker环境运行；不是绝对安全。仅在隔离测试电脑启用。可能消耗订阅额度。继续？",parent=win):return
+        opt=options();n=opt["rounds"]
+        if not messagebox.askyesno("高级自动源码迭代",f"执行初始源码，最多 {n-1} 次 {provider.get()} 修订，使用你自己的额度。仅发送源码、说明、校准汇总误差。后续源码未经逐轮审核，仅在可信隔离环境运行。确认继续？",parent=win):return
+        fn=advisor() if n>1 else None
+        if n>1 and fn is None:return
         s=editor.get("1.0","end-1c");desc=problem.get("1.0","end").strip();ident=image.get().strip()
         out=Path(dest)/datetime.now().strftime("source_loop_%Y%m%d_%H%M%S_%f");state["cancel"].clear()
-        work(lambda:(run_loop(job,ref,s,out,ident,desc,rounds=3,consent=True,cancel=state["cancel"],progress=lambda m:q.put(("进度",m,None))),str(out)),"自动源码迭代")
+        def revise(src,feedback,t):return fn(desc,consent=True,previous=src,feedback=feedback,timeout=t)
+        work(lambda:(run_loop(job,ref,s,out,ident,desc,consent=True,revise=revise,cancel=state["cancel"],progress=lambda m:q.put(("进度",m,None)),**opt),str(out)),"自动源码迭代")
     def holdout():
         if state["busy"]:return
         path=filedialog.askdirectory(parent=win,title="选择锁定的源码试验目录")
@@ -83,10 +107,10 @@ def open_source_studio(parent,job):
         try:fn()
         except Exception as ex:messagebox.showerror("源码实验室",str(ex),parent=win)
     buttons=ttk.Frame(win,padding=10);buttons.pack(fill="x")
-    for title,fn in (("Codex生成候选",ask),("导出提示词",export_prompt),("导入源码",import_source),("保存候选工作区",save),("容器校准",calibration),("独立测试",holdout)):
+    for title,fn in (("AI生成候选",ask),("导出提示词",export_prompt),("导入源码",import_source),("保存候选工作区",save),("容器校准",calibration),("独立测试",holdout)):
         ttk.Button(buttons,text=title,command=lambda fn=fn:safe(fn)).pack(side="left",padx=3)
     more=ttk.Frame(win,padding=(10,0,10,8));more.pack(fill="x")
-    ttk.Button(more,text="自动源码迭代（最多3候选）",command=lambda:safe(iterate)).pack(side="left",padx=3)
+    ttk.Button(more,text="自动源码迭代（用户预算）",command=lambda:safe(iterate)).pack(side="left",padx=3)
     ttk.Button(more,text="停止后续迭代",command=lambda:state["cancel"].set()).pack(side="left",padx=3)
     def poll():
         try:
@@ -94,10 +118,10 @@ def open_source_studio(parent,job):
             if kind=="进度":status.set(r);win.after(100,poll);return
             state["busy"]=False
             if err:status.set("失败："+err)
-            elif kind=="Codex源码建议":
+            elif kind=="AI源码建议":
                 editor.delete("1.0","end");editor.insert("1.0",r["source"]);state["reason"]=r["reason"];status.set("待审查候选："+r["reason"])
             elif kind=="自动源码迭代":
-                m,out=r;status.set("迭代结束：%s；Codex调用 %d 次；%s"%(m["status"],m["remote_calls"],out))
+                m,out=r;status.set("迭代结束：%s；AI调用 %d 次；%s"%(m["status"],m["remote_calls"],out))
                 if m["status"]=="locked_not_tested":
                     editor.delete("1.0","end");editor.insert("1.0",(Path(out)/"candidate.py").read_text(encoding="utf-8"))
                     state["reason"]="Locked candidate; independent test and review required"

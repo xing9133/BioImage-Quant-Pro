@@ -34,3 +34,16 @@ def test_revision_prompt(monkeypatch):
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(a.subprocess,"run",run)
     assert a.suggest_source("weak stain",consent=True,previous=EXAMPLE,feedback=feedback,timeout=23)["source"]==EXAMPLE
+
+
+def test_api_source_mock(monkeypatch):
+    import io,urllib.request
+    calls=[]
+    class Opener:
+        def open(self,req,timeout):
+            calls.append((req.full_url,json.loads(req.data),timeout))
+            return io.BytesIO(json.dumps({"choices":[{"message":{"content":json.dumps({"source":EXAMPLE,"reason":"mock"})}}]}).encode())
+    monkeypatch.setattr(urllib.request,"build_opener",lambda *args:Opener())
+    assert a.api_source("deepseek","deepseek-flash","secret","weak stain",consent=True,timeout=240)["source"]==EXAMPLE
+    assert calls[0][0]=="https://api.deepseek.com/chat/completions" and calls[0][2]==240
+    assert "secret" not in json.dumps(calls)
