@@ -1,5 +1,7 @@
 """Unified entry to AI source optimization, historical tasks and validation reports."""
-import json
+import json,queue,threading
+from pathlib import Path
+from datetime import datetime
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from .optimization_tasks import list_tasks
@@ -19,7 +21,9 @@ def open_hub(parent,job):
     tree.pack(fill="both",expand=True)
     details=tk.Text(tasks,height=11,wrap="word",state="disabled");details.pack(fill="x")
     report=tk.Text(validation,wrap="word",state="disabled");report.pack(fill="both",expand=True)
-    state={"tasks":[]}
+    state={"tasks":[],"busy":False};events=queue.Queue()
+    status=tk.StringVar(value="就绪 · 本地验证，不发送图像")
+    ttk.Label(win,textvariable=status,padding=10,wraplength=900).pack(fill="x")
     def show(widget,value):
         widget.configure(state="normal");widget.delete("1.0","end");widget.insert("1.0",json.dumps(value,ensure_ascii=False,indent=2));widget.configure(state="disabled")
     def refresh():
@@ -40,9 +44,39 @@ def open_hub(parent,job):
     def inspect():
         p=filedialog.askdirectory(parent=win,title="选择独立验证/算法比较/公开基准报告目录")
         if p:show(report,inspect_run(p));notebook.select(validation)
+    def freeze():
+        from .validation_campaign import freeze_campaign
+        p=filedialog.askopenfilename(parent=win,title="选择验证计划 JSON",filetypes=[("JSON","*.json")])
+        if not p:return
+        out=filedialog.asksaveasfilename(parent=win,defaultextension=".json",title="保存锁定计划（新文件）")
+        if not out:return
+        freeze_campaign(p,out);status.set("已锁定验证计划："+out)
+    def run_validation():
+        from .validation_campaign import run_campaign
+        p=filedialog.askopenfilename(parent=win,title="选择锁定的验证计划 JSON",filetypes=[("JSON","*.json")])
+        if not p:return
+        if not messagebox.askyesno("独立验证确认","确认所有参考均未参与算法优化，数据来源及许可已审查。运行内置算法，不发送图像，不自动通过验收。继续？",parent=win):return
+        dest=filedialog.askdirectory(parent=win,title="选择验证输出父目录")
+        if not dest:return
+        out=Path(dest)/datetime.now().strftime("validation_campaign_%Y%m%d_%H%M%S_%f")
+        state["busy"]=True;status.set("正在本地执行验证…")
+        def worker():
+            try:events.put((out,run_campaign(p,out,True),None))
+            except Exception as exc:events.put((out,None,str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
+    def poll():
+        try:
+            out,result,error=events.get_nowait();state["busy"]=False
+            if error:status.set("验证失败："+error)
+            else:show(report,result);notebook.select(validation);status.set("验证结束："+str(out))
+        except queue.Empty:pass
+        win.after(150,poll)
     def safe(fn):
+        if state["busy"]:return
         try:fn()
         except Exception as exc:messagebox.showerror("优化与验证中心",str(exc),parent=win)
-    for label,fn in (("进入专项优化工作台",launch),("刷新任务历史",refresh),("打开验证报告",inspect)):
+    for label,fn in (("进入专项优化工作台",launch),("刷新任务历史",refresh),("打开验证报告",inspect),("锁定验证计划",freeze),("执行锁定验证",run_validation)):
         ttk.Button(bar,text=label,command=lambda fn=fn:safe(fn)).pack(side="left",padx=4)
-    tree.bind("<<TreeviewSelect>>",select);refresh();return win
+    tree.bind("<<TreeviewSelect>>",select);refresh();win.after(150,poll)
+    win.protocol("WM_DELETE_WINDOW",lambda:win.destroy() if not state["busy"] else None)
+    return win
