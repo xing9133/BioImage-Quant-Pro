@@ -169,3 +169,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not fail and old[0]["metrics"]["complete_cell_mean_skeleton_length_px"]<rec[0]["metrics"]["complete_cell_mean_skeleton_length_px"]
     assert ev["candidate"]["metrics"]["instance_cldice"]==1 and ev["candidate"]["metrics"]["instance_soma_dice"]==1
     print("MICROGLIA_SOURCE_PASS",json.dumps({"data":"SYNTHETIC","container":"REAL","baseline":ev["baseline"]["metrics"],"candidate":ev["candidate"]["metrics"],"baseline_mean_length_px":old[0]["metrics"]["complete_cell_mean_skeleton_length_px"],"candidate_mean_length_px":rec[0]["metrics"]["complete_cell_mean_skeleton_length_px"]}))
+
+
+from neuro_source_fixture import make_neuro_job,FIBER_SOURCE,PUNCTA_SOURCE
+for assay,source in (("neurite",FIBER_SOURCE),("puncta",PUNCTA_SOURCE)):
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp);job,csv=make_neuro_job(root,assay)
+        work=root/"candidate";create_workspace(work,source,assay=assay)
+        trial=root/"trial";c=calibrate_source(job,csv,work,trial,image)
+        ev=test_source(trial);entry=register_source(trial,root/"registry",assay,"CI",True)
+        custom=export_source_job(entry,job,root/"custom.json")
+        rec,fail=run_job(custom,root/"out",allow_custom_source=True)
+        assert not fail and len(rec)==2
+        base=export_source_job(entry,job,root/"base.json","baseline");old,fail=run_job(base,root/"base")
+        assert not fail
+        if assay=="neurite":
+            assert rec[0]["metrics"]["total_skeleton_length_px"]>old[0]["metrics"]["total_skeleton_length_px"]
+        else:
+            assert rec[0]["metrics"]["puncta_candidate_count"]==2
+            assert rec[0]["metrics"]["field_intden_raw"]==old[0]["metrics"]["field_intden_raw"]==496000
+        print("NEURO_SOURCE_PASS",json.dumps({"assay":assay,"data":"SYNTHETIC","container":"REAL","baseline":ev["baseline"]["metrics"],"candidate":ev["candidate"]["metrics"]}))

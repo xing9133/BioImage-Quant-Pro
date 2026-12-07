@@ -10,6 +10,7 @@ on:
       - 'src/bioimage_quant/source_histology.py'
       - 'src/bioimage_quant/source_microglia.py'
       - 'src/bioimage_quant/source_neuro.py'
+      - 'tests/neuro_source_fixture.py'
       - 'src/bioimage_quant/neuro_extra.py'
       - 'tests/microglia_source_fixture.py'
       - 'tests/histology_source_fixture.py'
