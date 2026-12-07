@@ -48,7 +48,7 @@ def immunofluorescence(dapi,signal,nuclear_threshold,positive_threshold,positive
     m.update({"nuclear_"+k:v for k,v in intensity(signal,labels>0,bg).items()})
     return AssayOutput(labels,objects,m,{**nuc_info,"signal_threshold_raw":pt,"positive_fraction":positive_fraction,"background_raw":bg,"parameters":p.__dict__,"roi":list(roi),"signal_dtype":str(signal.dtype)},["Nuclear-positive objects are not equivalent to whole-cell positivity for extranuclear markers.","Use identical acquisition settings, registration and negative controls. Saturation invalidates intensity comparisons. Background correction is not clipped."],{"roi":region,"positive_labels":np.where(positive[labels],labels,0).astype(np.int32)})
 
-def colocalization(a,b,threshold_a,threshold_b,background_a=0.,background_b=0.,roi=None,exclude=None):
+def colocalization(a,b,threshold_a,threshold_b,background_a=0.,background_b=0.,roi=None,exclude=None,cell_labels=None):
     a,b=_plane(a),_plane(b)
     if a.shape!=b.shape:raise ValueError("Aligned same-shape channels required")
     ta,tb=_threshold(threshold_a,a),_threshold(threshold_b,b)
@@ -65,7 +65,15 @@ def colocalization(a,b,threshold_a,threshold_b,background_a=0.,background_b=0.,r
        "roi_area_px2":int(region.sum()),"channel_a_positive_px2":int(pa.sum()),"channel_b_positive_px2":int(pb.sum()),"overlap_px2":int(over.sum()),"overlap_percent_roi":100*over.sum()/region.sum()}
     m.update({"a_"+k:v for k,v in intensity(a,region,ba).items()})
     m.update({"b_"+k:v for k,v in intensity(b,region,bb).items()})
-    return AssayOutput(over.astype(np.int32),[],m,{"threshold_a_raw":ta,"threshold_b_raw":tb,"background_a_raw":ba,"background_b_raw":bb,"roi":list(roi)},["2D pixel overlap does not establish molecular interaction or intracellular uptake. Pearson over full ROI, thresholded Manders after nonnegative background subtraction. Undefined coefficients are blank."],{"roi":region,"channel_a_mask":pa,"channel_b_mask":pb})
+    result=AssayOutput(over.astype(np.int32),[],m,{"threshold_a_raw":ta,"threshold_b_raw":tb,"background_a_raw":ba,"background_b_raw":bb,"roi":list(roi)},["2D pixel overlap does not establish molecular interaction or intracellular uptake. Pearson over full ROI, thresholded Manders after nonnegative background subtraction. Undefined coefficients are blank."],{"roi":region,"channel_a_mask":pa,"channel_b_mask":pb})
+    if cell_labels is not None:
+        from .cell_marker_quant import marker_rows
+        cells,rows,summary=marker_rows(a,b,pa,pb,region,cell_labels,ba,bb)
+        result.extra.update(cell_labels=cells,per_cell=rows)
+        result.metrics.update(summary)
+        result.effective["cell_label_source"]="explicit aligned supplied instance labels"
+        result.warnings.append("Cell profiles are supplied by user; boundary-touching profiles excluded from complete-profile means. Signal within a 2D profile does not establish intracellular localization.")
+    return result
 
 def nuclear_cytoplasmic(signal,nuclei,cell_labels,background=0.,roi=None,exclude=None):
     signal=_plane(signal);bg=_background(background,signal)
