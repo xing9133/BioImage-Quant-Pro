@@ -54,16 +54,24 @@ def lipid(row):
     repo="maxBombrun/lipidDroplets";branch,sha,items=tree(repo);row["tree_sha"]=sha
     row["image_inventory"]=[{"path":x["path"],"size":x.get("size")} for x in items if Path(x["path"]).suffix.lower() in EXT][:150]
     # Published segmentation script identifies input plate directories and GFP* TIFFs as BODIPY.
-    items=[x for x in items if Path(x["path"]).suffix.lower() in (".tif",".tiff") and Path(x["path"]).name.startswith("GFP") and any(p.startswith("plate") for p in PurePosixPath(x["path"]).parts[:-1])]
+    paths={x["path"]:x for x in items}
+    items=[paths["Data/P01_F09_BODIPY.tif"]]
     row["eligible_paths"]=[x["path"] for x in items]
     for item in sorted(items,key=lambda x:x["path"])[:3]:
         try:
             raw=blob(repo,branch,item);a=plane(raw,item["path"]);r=row_base(item["path"],raw,a)
+            ref_raw=blob(repo,branch,paths["Results/ProposedMethod_LDMask.tif"])
+            external=plane(ref_raw,"Results/ProposedMethod_LDMask.tif")
+            if a.shape!=external.shape or not set(np.unique(external)).issubset({0,1,255}):raise ValueError("External segmentation is not aligned binary mask")
+            external=external>0;r["external_mask_sha256"]=hashlib.sha256(ref_raw).hexdigest();r["reference_kind"]="published algorithm output, not manual reference"
+            r["native_percentiles"]={str(q):float(np.percentile(a,q)) for q in (0,1,50,95,99,100)}
             # Fixed native thresholds used only for execution smoke.
             r["modes"]={}
             for mode in ("fixed","local_contrast"):
                 res=lipid_fluorescence(a,threshold=100,min_area=5,threshold_mode=mode)
-                r["modes"][mode]={"candidate_count":res.metrics["droplet_candidate_count"],"area_px2":int(np.count_nonzero(res.labels))}
+                pred=res.labels>0;n=int(pred.sum());m=int(external.sum());i=int((pred&external).sum())
+                r["modes"][mode]={"candidate_count":res.metrics["droplet_candidate_count"],"area_px2":n,"external_mask_area_px2":m,"dice_external_mask":2*i/(n+m) if n+m else None}
+                del res,pred
             row["images"].append(r)
         except Exception as e:row["failures"].append({"path":item["path"],"error":str(e)})
 def mito(row):
@@ -101,17 +109,28 @@ def transwell(row):
         b=get("https://figshare.com/ndownloader/files/"+str(f["id"]),MAX_ARCHIVE);row["archive_sha256"]=hashlib.sha256(b).hexdigest()
         if f.get("computed_md5") and hashlib.md5(b).hexdigest()!=f["computed_md5"]:raise ValueError("Archive checksum mismatch")
         with zipfile.ZipFile(io.BytesIO(b)) as z:
-            members=[i for i in z.infolist() if not i.is_dir() and not i.filename.startswith("__MACOSX/") and Path(i.filename).suffix.lower() in EXT and i.file_size<=MAX_FILE]
-            row["eligible_paths"]=[i.filename for i in members]
+            # The published archive contains three inner ZIPs. Read in memory,
+            # never extract arbitrary paths; bound member and total expansion.
             row["archive_members"]=[i.filename for i in z.infolist() if not i.is_dir()][:200]
-            # Explicit assay-name directories only; no guessing from group labels.
-            for name,keys in (("migration",("migration","migrate","迁移")),("invasion",("invasion","invasive","侵袭"))):
-                chosen=[i for i in members if any(k in i.filename.casefold() for k in keys)]
-                for item in sorted(chosen,key=lambda i:i.filename)[:3]:
-                    try:
-                        raw=z.read(item);a=rgb(raw);res=stained(a,Parameters(threshold=.15,min_area=20,watershed=True,seed_distance=8),assay="transwell")
-                        row["images"].append({**row_base(item.filename,raw,a),"assay_subtype":name,"candidate_count":len(res.objects),"area_px2":int(np.count_nonzero(res.labels))})
-                    except Exception as e:row["failures"].append({"path":item.filename,"error":str(e)})
+            row["eligible_paths"]=[];budget=MAX_ARCHIVE;chosen_count={"migration":0,"invasion":0,"unclassified":0}
+            for outer in sorted(z.infolist(),key=lambda i:i.filename):
+                if outer.is_dir() or not outer.filename.lower().endswith(".zip"):continue
+                if outer.file_size>budget:row["failures"].append({"path":outer.filename,"error":"Nested archive budget exceeded"});continue
+                inner=z.read(outer);budget-=len(inner)
+                with zipfile.ZipFile(io.BytesIO(inner)) as zz:
+                    for item in sorted(zz.infolist(),key=lambda i:i.filename):
+                        if item.is_dir() or Path(item.filename).suffix.lower() not in EXT or item.filename.startswith("__MACOSX/"):continue
+                        name=outer.filename+"/"+item.filename;row["eligible_paths"].append(name)
+                        keys=name.casefold()
+                        kind="migration" if any(k in keys for k in ("migration","migrate","迁移")) else "invasion" if any(k in keys for k in ("invasion","invasive","侵袭")) else "unclassified"
+                        if chosen_count[kind]>=3:continue
+                        if item.file_size>MAX_FILE or item.file_size>budget:row["failures"].append({"path":name,"error":"Member budget exceeded"});continue
+                        try:
+                            raw=zz.read(item);budget-=len(raw);a=rgb(raw)
+                            res=stained(a,Parameters(threshold=.15,min_area=20,watershed=True,seed_distance=8),assay="transwell")
+                            row["images"].append({**row_base(name,raw,a),"assay_subtype":kind,"candidate_count":len(res.objects),"area_px2":int(np.count_nonzero(res.labels))})
+                            chosen_count[kind]+=1
+                        except Exception as e:row["failures"].append({"path":name,"error":str(e)})
         break
 def main():
     rows=[]
