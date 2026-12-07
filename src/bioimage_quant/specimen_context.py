@@ -74,5 +74,5 @@ def add_context(result,case,assay,settings):
     result.warnings.append("Tissue results use user-defined eligible section ROI, not automatically identified tissue or total anatomical region. Counts are 2D profiles, not stereological cell number or volume density. Aggregate independent animals/donors, not fields.")
     if "roi" not in case and settings.get("roi") is None and not case.get("exclude"):
         result.warnings.append("Full image used as tissue ROI; review background, tissue tears, ventricles and section boundaries.")
-    if assay in ("microglia","amyloid_spatial","coloc"):
+    if assay in ("microglia","amyloid_spatial") or any("iba1" in context.get(k,"").casefold() for k in ("marker_a_name","marker_b_name")):
         result.warnings.append("IBA1 staining alone does not establish resident microglial identity versus infiltrating myeloid cells. 2D overlap does not establish engulfment or lysosomal localization.")
