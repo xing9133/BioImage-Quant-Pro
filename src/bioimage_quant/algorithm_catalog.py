@@ -34,12 +34,16 @@ def inventory(directories=(),job=None):
     """Scan explicit local directories only, without following symlinks or recursion.
     Invalid files stay visible as quarantined inventory records, never executable.
     """
-    rows=builtins();seen=set();count=0;truncated=False
+    rows=builtins();seen=set();count=0;truncated=False;directory_errors=[]
     runtime=studio_fingerprint();recipe_runtime=fingerprint()
     for root in directories:
         root=Path(root).expanduser()
-        if root.is_symlink() or not root.is_dir():raise ValueError("Registry directory not found: "+str(root))
-        for path in sorted(root.iterdir(),key=lambda p:p.name):
+        try:
+            if root.is_symlink() or not root.is_dir():raise ValueError("Directory unavailable or symlink")
+            paths=sorted(root.iterdir(),key=lambda p:p.name)
+        except (ValueError,OSError) as exc:
+            directory_errors.append({"path":str(root),"error":str(exc)[:200]});continue
+        for path in paths:
             if not ID.fullmatch(path.name) or path.is_symlink() or not path.is_file():continue
             key=str(path.resolve())
             if key in seen:continue
@@ -76,5 +80,5 @@ def inventory(directories=(),job=None):
                 row.update(status="invalid",runtime="unknown",validation="unverified",error=type(exc).__name__+": "+str(exc)[:200])
             rows.append(row)
         if truncated:break
-    return {"schema":1,"software_version":__version__,"rows":rows,"truncated":truncated,
+    return {"schema":1,"software_version":__version__,"rows":rows,"truncated":truncated,"directory_errors":directory_errors,
             "limitations":"Content hashes detect changes, not authenticity. Runtime compatibility is not scientific validation. No source execution or automatic activation."}
