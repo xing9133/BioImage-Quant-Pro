@@ -188,7 +188,18 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         result=ihc_hscore(image,cells,**config)
     elif assay in ("bodipy","filipin"):
         image=read("image");cells=read("cells") if case.get("cells") else None
-        result=lipid_fluorescence(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels"),**config)
+        if plugin is not None:
+            from .source_registry import for_job
+            from .source_studio import docker_predict,validate_labels
+            from .source_neuro import puncta_filter
+            from .cell_assays import _region
+            entry=for_job(assay,settings);region,_=_region(image.shape,config.get("roi"),exclude)
+            predicted=puncta_filter(validate_labels(docker_predict(entry["source"],image,region,entry["image_id"]),region),settings)
+            result=lipid_fluorescence(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels",predicted),**config)
+            result.effective["custom_source"]={"id":plugin["id"],"name":entry["name"],"source_sha256":entry["source_sha256"],"image_id":entry["image_id"],"status":entry["status"],"scope":"droplet_instance_segmentation"}
+            result.extra["custom_source_snapshot"]=entry
+            result.warnings.append("Custom BODIPY segmentation; native signal quantification unchanged. Independent reference validation is limited to droplet masks.")
+        else:result=lipid_fluorescence(image,cell_labels=cells,assay=assay,corrected_labels=overrides.get("labels"),**config)
     elif assay in ("mitochondria","puncta"):
         image=read("image");cells=read("cells") if case.get("cells") else None
         if plugin is not None:
