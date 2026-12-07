@@ -337,7 +337,7 @@ class Workbench:
         else:
             p=folder/"overlay.png"
             if mode=="骨架 / 合并":
-                p=next((folder/n for n in ("soma_skeleton_overlay.png","skeleton_overlay.png","marker_merge_overlay.png") if (folder/n).is_file()),p)
+                p=next((folder/n for n in ("soma_skeleton_overlay.png","skeleton_overlay.png","cell_marker_overlay.png","marker_merge_overlay.png") if (folder/n).is_file()),p)
             with Image.open(p) as im:self.preview_image=im.copy()
             self.caption.configure(text="仅显示预览；定量使用原始像素")
         self.render()
