@@ -16,11 +16,39 @@ def file_hash(path):
         for chunk in iter(lambda:f.read(1024*1024),b""):h.update(chunk)
     return h.hexdigest()
 
+def header_shape(path,channel,rgb=False):
+    from PIL import Image
+    import tifffile
+    p=Path(path)
+    if not rgb and p.suffix.lower() in (".tif",".tiff"):
+        with tifffile.TiffFile(p) as t:
+            if len(t.series)!=1:raise ValueError("Require single TIFF series")
+            s=t.series[0]
+            if s.axes=="YX" and channel is None:return tuple(s.shape)
+            if s.axes=="CYX" and type(channel) is int and 0<=channel<s.shape[0]:return tuple(s.shape[1:])
+            raise ValueError("Require YX or explicit CYX channel")
+    if channel is not None:raise ValueError("Unexpected channel index")
+    with Image.open(p) as im:
+        if getattr(im,"n_frames",1)!=1 or im.mode!=("RGB" if rgb else "L"):raise ValueError("Unexpected image mode or multiple frames")
+        return (im.height,im.width)
+
 def preflight(job):
     from .sample_manager import validate
     from .source_studio import studio_fingerprint
     if job.get("schema")!=1 or not job["cases"]:raise ValueError("Empty or invalid job")
     validate(job["cases"],job["assay"],job["settings"])
+    from .sample_manager import columns
+    req,opt=columns(job["assay"],job["settings"])
+    rgb_assays={"masson","sirius_red","nissl","ttc","sa_beta_gal","transwell","colony","ihc","ihc_hscore","oil_red_o"}
+    for c in job["cases"]:
+        shape=None
+        for key in req+opt:
+            if not c.get(key):continue
+            try:
+                actual=header_shape(c[key],c.get(key+"_channel"),job["assay"] in rgb_assays and key=="image")
+                if shape is None:shape=actual
+                if actual!=shape:raise ValueError("Channel dimensions differ")
+            except Exception as e:raise ValueError(f'{c["field"]} / {key}: {e}') from e
     lock=job.get("parameter_lock")
     if lock is not None:
         if lock.get("schema")!=1 or lock.get("confirmed") is not True or lock.get("job_identity")!=job_identity(job):raise ValueError("参数锁定与当前任务不一致，请重新校准或明确解除锁定")
@@ -97,6 +125,9 @@ def preset(assay,settings,name):
             if isinstance(v,dict):merge(base[k],v)
             else:base[k]=v
     merge(template,settings)
+    if assay in ("transwell","colony"):
+        from .core import Parameters
+        Parameters(**template["parameters"])
     body={"schema":1,"kind":"assay_parameter_preset","name":name.strip(),"assay":assay,"settings":template,"software_version":__version__,"created":now()}
     return {**body,"sha256":digest(canonical(body))}
 
