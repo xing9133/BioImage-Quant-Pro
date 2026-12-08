@@ -86,7 +86,8 @@ def calibrate(job,indices,output,progress=None):
             if ff or len(rr)!=1:raise ValueError(str(ff))
             m=rr[0];sources={k:v["sha256"] for k,v in m["sources"].items()}
             if set(sources)!={k for k in req+opt if c.get(k)}:raise ValueError("Unexpected source coverage")
-            row.update(status="computed",sources=sources,metrics=m["metrics"],warnings=m["warnings"],qc=m["effective"].get("segmentation_qc"),overlay=str(folder/"case_00001"/"overlay.png"))
+            overlay=folder/"case_00001"/"overlay.png"
+            row.update(status="computed",sources=sources,metrics=m["metrics"],warnings=m["warnings"],qc=m["effective"].get("segmentation_qc"),overlay=str(overlay),overlay_sha256=m["outputs"]["overlay.png"])
         except Exception as exc:row.update(status="failed",error=str(exc))
         rows.append(row)
         if progress:progress(j+1,len(indices))
@@ -97,7 +98,9 @@ def calibrate(job,indices,output,progress=None):
 def confirm(job,report):
     from .source_studio import studio_fingerprint
     if not report.get("complete") or report["job_identity"]!=job_identity(job) or report["runtime"]!=studio_fingerprint():raise ValueError("Calibration incomplete or stale")
-    lock={"schema":1,"confirmed":True,"utc":now(),"job_identity":report["job_identity"],"runtime":report["runtime"],"fields":[{"index":r["index"],"sources":r["sources"]} for r in report["fields"]]}
+    for r in report["fields"]:
+        if file_hash(r["overlay"])!=r["overlay_sha256"]:raise ValueError("Calibration overlay changed")
+    lock={"schema":1,"confirmed":True,"utc":now(),"job_identity":report["job_identity"],"runtime":report["runtime"],"fields":[{k:r[k] for k in ("index","sources","metrics","warnings","qc","overlay_sha256")} for r in report["fields"]]}
     d=copy.deepcopy(job);d["parameter_lock"]=lock;preflight(d)
     return lock
 
