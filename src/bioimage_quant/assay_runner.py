@@ -398,9 +398,10 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         from .object_inspector import preview_rows,MAX_TABLE
         rows=preview_rows(assay,result)
         if rows is not None:
-            raw=json.dumps(native(rows),ensure_ascii=False,allow_nan=False,separators=(",",":")).encode("utf-8")
-            if len(raw)<=MAX_TABLE:(out/"preview_objects.json").write_bytes(raw)
-            else:result.warnings.append("Object inspection index exceeds preview budget; select smaller ROI or run formal analysis.")
+            try:raw=json.dumps(native(rows),ensure_ascii=False,allow_nan=False,separators=(",",":")).encode("utf-8")
+            except (ValueError,TypeError):raw=None
+            if raw is not None and len(raw)<=MAX_TABLE:(out/"preview_objects.json").write_bytes(raw)
+            else:result.warnings.append("Object inspection index unavailable or exceeds preview budget; inspect formal table or select smaller ROI.")
     for k,v in result.extra.items():
         if preview_only and k not in ("roi","class_mask","channel_a_mask","channel_b_mask","green_labels","iba1_mask","cd68_mask","triple_overlap_mask","soma_labels","skeleton_labels","cell_labels","later_labels"):continue
         if isinstance(v,np.ndarray):
