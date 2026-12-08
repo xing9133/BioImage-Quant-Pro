@@ -99,7 +99,7 @@ class Workbench:
         self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.click_origin=None;self.click_moved=False;self.object_cache=None;self.object_hit=None;self.object_window=None;self.display_folder=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
         from .display_cache import DisplayCache
-        self.display_cache=DisplayCache()
+        self.display_cache=DisplayCache();self.cancel_event=None
         self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500;self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False;self.primary_max=255.
         self.parameter_lock=None;self.calibration_output=None;self.recommendation=None;self.show_advanced=tk.BooleanVar(value=False)
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
@@ -202,6 +202,7 @@ class Workbench:
         foot=ttk.Frame(main);foot.grid(row=3,column=0,sticky="ew",pady=(10,0));foot.columnconfigure(0,weight=1)
         ttk.Label(foot,textvariable=self.status,wraplength=760).grid(row=0,column=0,sticky="w")
         ttk.Progressbar(foot,variable=self.progress,maximum=100,length=160).grid(row=0,column=1,sticky="e")
+        self.cancel_button=ttk.Button(foot,text="停止批次",command=self.cancel_batch,state="disabled");self.cancel_button.grid(row=0,column=2,padx=(8,0),sticky="e")
         self.make_form();self.highlight();self.refresh();root.after(100,self.poll);root.protocol("WM_DELETE_WINDOW",self.close)
         root.bind("<Control-o>",lambda e:self.safe(self.load));root.bind("<Control-s>",lambda e:self.safe(self.save));root.bind("<F5>",lambda e:self.safe(self.preview));root.bind("<F1>",lambda e:self.safe(lambda:open_help(root)))
     def button(self,parent,text,fn,accent=False):
@@ -538,6 +539,9 @@ class Workbench:
         win.protocol("WM_DELETE_WINDOW",close)
         self.status.set("已选中 "+hit["kind"]+" #"+str(hit["id"])+" · "+scope)
 
+    def cancel_batch(self):
+        if self.busy and self.cancel_event is not None:
+            self.cancel_event.set();self.cancel_button.state(["disabled"]);self.status.set("已请求停止 · 当前视野完成后保存部分结果")
     def start(self,d,out,kind,review_root=None):
         custom=d["settings"].get("source_plugin") is not None
         if custom:
@@ -550,6 +554,9 @@ class Workbench:
             if not messagebox.askyesno("双通道自定义算法","分别使用 "+entries["a"]["name"]+" / "+entries["b"]["name"]+"，在可信 Docker 中运行，不调用AI；须另行验证配对准确性。继续？",parent=self.root):return
             custom=True
         self.cancel_preview_timer();self.running_kind=kind
+        self.cancel_event=threading.Event() if kind in ("batch","reviewed") else None
+        event=self.cancel_event
+        if event is not None:self.cancel_button.state(["!disabled"])
         self.busy=True;self.progress.set(0);self.status.set("正在全分辨率预览…" if kind in ("preview","local_preview") else "正在 CPU 分析…")
         if kind in ("preview","local_preview"):
             self.running_preview_signature=json.dumps(d,sort_keys=True,allow_nan=False)
@@ -559,7 +566,7 @@ class Workbench:
         for b in self.work_buttons:b.state(["disabled"])
         def worker():
             try:
-                r,f=run_job(d,out,lambda i,n:self.events.put(("progress",100*i/n)),review_root=review_root,allow_custom_source=custom,preview_only=kind in ("preview","local_preview"))
+                r,f=run_job(d,out,lambda i,n:self.events.put(("progress",100*i/n)),review_root=review_root,allow_custom_source=custom,preview_only=kind in ("preview","local_preview"),cancelled=event.is_set if event is not None else None)
                 self.events.put(("done",(kind,out,len(r),len(f))))
             except Exception as e:self.events.put(("error",str(e)))
         threading.Thread(target=worker,daemon=True).start()
@@ -876,7 +883,7 @@ class Workbench:
             while True:
                 kind,value=self.events.get_nowait()
                 if kind=="progress":self.progress.set(value);continue
-                self.busy=False
+                self.busy=False;self.cancel_event=None;self.cancel_button.state(["disabled"])
                 for b in self.work_buttons:b.state(["!disabled"])
                 active=self.running_kind;self.running_kind=None
                 if kind=="error":
@@ -922,7 +929,13 @@ class Workbench:
                     if not self.preview_dir and self.view.get()=="原图":self.safe(self.show_view)
                     self.schedule_preview()
                 else:
-                    self.status.set(f"完成：成功 {n}，失败 {f} · {out}");self.bind_results(out)
+                    log=json.loads((out/"batch_log.json").read_text(encoding="utf-8"))
+                    skipped=log.get("cancelled_fields",0)
+                    if skipped:
+                        self.progress.set(100*(log["expected"]-skipped)/log["expected"])
+                        self.status.set(f"已停止 · 成功 {n}，失败 {f-skipped}，未开始 {skipped} · {out}")
+                    else:self.status.set(f"完成：成功 {n}，失败 {f} · {out}")
+                    self.bind_results(out)
         except queue.Empty:pass
         self.root.after(100,self.poll)
     def close(self):
