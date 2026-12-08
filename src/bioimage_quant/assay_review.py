@@ -34,16 +34,26 @@ def save_correction(folder,labels,reviewer):
     region=tifffile.imread(folder/"roi.tif")>0
     names=review_layers(r["assay"])
     if set(labels)!=set(names):raise ValueError("Both paired timepoints must be reviewed")
-    dest=folder/"review";dest.mkdir(exist_ok=False)
-    audit=[]
+    # Validate every layer before creating the immutable confirmation directory.
+    prepared=[]
     for name in names:
         original=tifffile.imread(folder/(name+".tif"))
         final=checked_labels(labels[name],region,binary=r["assay"].startswith("scratch"))
-        tifffile.imwrite(dest/(name+".tif"),final)
-        audit.append({"layer":name,"original_label_sha256":label_hash(original),"final_label_sha256":label_hash(final),"changed_pixels":int(np.count_nonzero(original!=final)),"file_sha256":digest((dest/(name+".tif")).read_bytes())})
-    doc={"schema":1,"reviewer":reviewer.strip(),"utc":now(),"confirmed":True,"baseline_sha256":digest((folder/"manifest.json").read_bytes()),"layers":audit}
-    write_json(dest/"confirmation.json",doc)
-    return doc
+        prepared.append((name,original,final))
+    dest=folder/"review";dest.mkdir(exist_ok=False)
+    try:
+        audit=[]
+        for name,original,final in prepared:
+            tifffile.imwrite(dest/(name+".tif"),final)
+            audit.append({"layer":name,"original_label_sha256":label_hash(original),"final_label_sha256":label_hash(final),"changed_pixels":int(np.count_nonzero(original!=final)),"file_sha256":digest((dest/(name+".tif")).read_bytes())})
+        doc={"schema":1,"reviewer":reviewer.strip(),"utc":now(),"confirmed":True,"baseline_sha256":digest((folder/"manifest.json").read_bytes()),"layers":audit}
+        write_json(dest/"confirmation.json",doc)
+        return doc
+    except Exception:
+        # Only clean the directory exclusively created by this invocation.
+        import shutil
+        shutil.rmtree(dest,ignore_errors=True)
+        raise
 
 def load_correction(folder,assay,case,settings):
     folder=Path(folder);r=baseline(folder)
