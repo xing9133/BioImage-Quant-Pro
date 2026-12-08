@@ -526,3 +526,44 @@ def test_multi_field_calibration_gallery_and_lock(tmp_path,monkeypatch):
         app.unlock_parameters();assert "parameter_lock" not in app.config()
     finally:
         app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_batch_stop_gui_retains_partial_results(tmp_path,monkeypatch):
+    import json,time,threading
+    import tkinter as tk
+    import numpy as np
+    import tifffile
+    from bioimage_quant import modern_ui as ui,assay_runner
+    started=threading.Event();release=threading.Event()
+    original=assay_runner.analyze_case
+    def slow(*args,**kwargs):
+        started.set()
+        if not release.wait(10):raise RuntimeError("Test synchronization timeout")
+        return original(*args,**kwargs)
+    monkeypatch.setattr(assay_runner,"analyze_case",slow)
+    monkeypatch.setattr(ui.messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    root=tk.Tk()
+    cases=[]
+    for i in range(2):
+        a=np.zeros((32,32),np.uint16);a[5:12,5:12]=500+i
+        p=tmp_path/f"{i}.tif";tifffile.imwrite(p,a)
+        cases.append({"group":"G","replicate":"R","field":str(i),"image":str(p)})
+    try:
+        app=ui.Workbench(root)
+        d={"schema":1,"assay":"bodipy","settings":defaults("bodipy"),"cases":cases}
+        app.apply_job(d);root.update()
+        out=tmp_path/"partial";app.start(d,out,"batch")
+        deadline=time.monotonic()+10
+        while not started.is_set() and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert started.is_set() and app.busy
+        app.cancel_button.invoke();release.set()
+        deadline=time.monotonic()+30
+        while app.busy and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert not app.busy
+        log=json.loads((out/"batch_log.json").read_text())
+        assert log["successful"]==1 and log["cancelled_fields"]==1
+        assert app.progress.get()==50 and "已停止" in app.status.get()
+        assert app.cancel_button.instate(["disabled"])
+    finally:
+        release.set();app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
