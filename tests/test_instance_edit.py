@@ -26,7 +26,7 @@ def test_cut_split_and_other_objects_unchanged():
     assert set(np.unique(b))=={0,1,2,3}
     assert np.all(b[a==2]==2) and np.all((b>0)<=(a>0))
     assert not b[:,0].any()
-    with pytest.raises(ValueError,match="did not separate"):split_instance(a,region,1,(5,5),(6,5),1)
+    with pytest.raises(ValueError,match="did not separate"):split_instance(a,region,1,(12,9),(14,9),1)
 
 def test_split_review_recompute_from_original_signal(tmp_path):
     a=np.zeros((32,32),np.uint16);a[4:16,4:24]=900
