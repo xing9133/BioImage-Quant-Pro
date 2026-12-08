@@ -439,3 +439,47 @@ def test_click_object_in_preview_and_clear_on_edit(tmp_path,monkeypatch):
         assert app.object_hit is None and app.object_window is None
     finally:
         app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_review_editor_split_undo_redo_save_and_recompute(tmp_path,monkeypatch):
+    import tkinter as tk
+    from tkinter import ttk,simpledialog,messagebox
+    import numpy as np
+    import tifffile
+    from bioimage_quant.assay_runner import run_job
+    from bioimage_quant.assay_review import open_editor
+    from bioimage_quant.viewport import viewport
+    a=np.zeros((64,64),np.uint16);a[16:40,10:46]=900
+    p=tmp_path/"lipid.tif";tifffile.imwrite(p,a)
+    d={"schema":1,"assay":"bodipy","settings":defaults("bodipy"),"cases":[{"group":"G","replicate":"R","field":"F","image":str(p)}]}
+    r,f=run_job(d,tmp_path/"baseline");assert not f
+    folder=tmp_path/"baseline"/"case_00001"
+    root=tk.Tk()
+    monkeypatch.setattr(simpledialog,"askstring",lambda *a,**kw:"gui-reviewer")
+    monkeypatch.setattr(messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    def walk(w):
+        yield w
+        for child in w.winfo_children():yield from walk(child)
+    try:
+        win=open_editor(root,folder);root.update()
+        widgets=list(walk(win))
+        canvas=next(w for w in widgets if isinstance(w,tk.Canvas))
+        split=next(w for w in widgets if isinstance(w,ttk.Radiobutton) and w.cget("text")=="切线拆分")
+        spin=next(w for w in widgets if isinstance(w,ttk.Spinbox));spin.set("1")
+        def button(t):return next(w for w in widgets if isinstance(w,ttk.Button) and w.cget("text")==t)
+        def click(x,y):
+            v=viewport(64,64,canvas.winfo_width(),canvas.winfo_height())
+            cx=round(v.x+(x+.5)*v.scale);cy=round(v.y+(y+.5)*v.scale)
+            canvas.event_generate("<ButtonPress-1>",x=cx,y=cy);canvas.event_generate("<ButtonRelease-1>",x=cx,y=cy);root.update()
+        split.invoke();click(20,25);click(28,10);click(28,46)
+        button("撤销").invoke();root.update()
+        button("重做").invoke();root.update()
+        button("确认保存").invoke();root.update()
+        assert (folder/"review"/"confirmation.json").is_file()
+        assert len(np.unique(tifffile.imread(folder/"review"/"labels.tif")))==3
+        rr,ff=run_job(d,tmp_path/"reviewed",review_root=tmp_path/"baseline")
+        assert not ff and rr[0]["reviewed"] and rr[0]["metrics"]["droplet_candidate_count"]==2
+        assert r[0]["metrics"]["droplet_candidate_count"]==1
+        win.destroy()
+    finally:root.destroy()
