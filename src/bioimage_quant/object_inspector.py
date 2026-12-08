@@ -38,7 +38,12 @@ def load_index(folder):
         raw=p.read_bytes()
         if digest(raw)!=m["outputs"][name]:raise ValueError("结果文件哈希不匹配")
         return raw
-    import io
+    import io,hashlib
+    for src in m["sources"].values():
+        h=hashlib.sha256()
+        with Path(src["path"]).open("rb") as f:
+            for chunk in iter(lambda:f.read(1024*1024),b""):h.update(chunk)
+        if h.hexdigest()!=src["sha256"]:raise ValueError("Source image changed since measurement")
     raw=checked(layer,MAX_LABEL_BYTES)
     with tifffile.TiffFile(io.BytesIO(raw)) as t:
         if len(t.series)!=1 or len(t.series[0].shape)!=2 or np.prod(t.series[0].shape)>16000000:raise ValueError("Invalid label plane")
@@ -61,8 +66,9 @@ def query(index,x,y):
     if not ident:return None
     row=index["rows"].get(ident)
     if row is None:raise ValueError("Instance ID has no matching measured row")
-    ys,xs=np.nonzero(a==ident)
-    area=len(xs)
+    mask=a==ident
+    # Bounding box from row/column reductions avoids allocating coordinates for every pixel.
+    ys=np.flatnonzero(mask.any(axis=1));xs=np.flatnonzero(mask.any(axis=0));area=int(mask.sum())
     key="cell_area_px2" if index["assay"]=="coloc" else "area_px2"
     if key in row and float(row[key])!=area:raise ValueError("Measured area and instance mask disagree")
     return {"id":ident,"kind":index["kind"],"layer":index["layer"],"bbox":(int(xs.min()),int(ys.min()),int(xs.max())+1,int(ys.max())+1),"click":(x,y),"row":row}
