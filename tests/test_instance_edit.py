@@ -46,3 +46,15 @@ def test_split_review_recompute_from_original_signal(tmp_path):
 def test_history_budget():
     a=np.zeros((16,16),np.int32);h=EditHistory(budget=a.nbytes,max_steps=10)
     h.record("x",a);h.record("x",a.copy());assert len(h.undo_stack)==1
+
+
+def test_invalid_second_review_layer_does_not_leave_partial_confirmation(tmp_path):
+    a=np.zeros((32,32),np.uint16);a[4:10,4:10]=900
+    p=tmp_path/"red.tif";q=tmp_path/"green.tif";tifffile.imwrite(p,a);tifffile.imwrite(q,a)
+    d={"schema":1,"assay":"tandem","settings":defaults("tandem"),"cases":[{"group":"G","replicate":"R","field":"F","image":str(p),"signal":str(q)}]}
+    r,f=run_job(d,tmp_path/"baseline");assert not f
+    folder=tmp_path/"baseline"/"case_00001";red=tifffile.imread(folder/"labels.tif");green=tifffile.imread(folder/"green_labels.tif")
+    with pytest.raises(ValueError):save_correction(folder,{"labels":red,"green_labels":green[:-1]},"reviewer")
+    assert not (folder/"review").exists()
+    save_correction(folder,{"labels":red,"green_labels":green},"reviewer")
+    assert (folder/"review"/"confirmation.json").exists()
