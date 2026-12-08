@@ -19,7 +19,7 @@ def stretch_uint(image):
         rank=(a.size-1)*q
         lower=int(np.floor(rank));upper=int(np.ceil(rank));t=rank-lower
         x=float(np.searchsorted(cum,lower,side="right"));y=float(np.searchsorted(cum,upper,side="right"))
-        return x+(y-x)*t
+        return x+(y-x)*t if t<.5 else y-(y-x)*(1-t)
     lo,hi=percentile(.01),percentile(.99)
     lut=np.clip((np.arange(len(counts),dtype=float)-lo)/max(1,hi-lo)*255,0,255).astype(np.uint8)
     return lut[a]
