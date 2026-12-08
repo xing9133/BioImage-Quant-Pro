@@ -76,7 +76,9 @@ def open_editor(parent,folder):
     region=tifffile.imread(folder/"roi.tif")>0
     names=review_layers(r["assay"])
     labels={n:tifffile.imread(folder/(n+".tif")).astype(np.int32) for n in names}
-    orig={n:a.copy() for n,a in labels.items()}
+    from .instance_edit import edit_instance,split_instance,EditHistory
+    binary=r["assay"].startswith("scratch") or r["assay"] in ("ihc","masson","sirius_red","ttc")
+    history=EditHistory()
     rgb=r["assay"] in ("transwell","colony","ihc","oil_red_o","masson","sirius_red","nissl","ttc","sa_beta_gal")
     def source_image(key):
         src=r["sources"][key]
@@ -84,7 +86,8 @@ def open_editor(parent,folder):
     images={n:source_image("later" if n=="later_labels" else "signal" if n=="green_labels" else "image") for n in names}
     signal=source_image("signal") if r["assay"] in ("edu","if","tunel") else None
     markers={k:source_image(k) for k in r["sources"] if k.startswith("marker_")}
-    win=tk.Toplevel(parent);win.title("人工复核 | "+r["assay"]);win.geometry("1050x760")
+    if (folder/"review").exists():raise ValueError("该基线已有复核记录；为保护既有记录，请重新运行原任务后复核")
+    win=tk.Toplevel(parent);win.title("人工复核 | "+r["assay"]);win.geometry("1120x760");win.minsize(800,500);win.transient(parent)
     layer=tk.StringVar(value=names[0]);tool=tk.StringVar(value="erase");radius=tk.IntVar(value=5);chosen=tk.IntVar(value=1);status=tk.StringVar();show_signal=tk.BooleanVar(value=False);marker=tk.StringVar(value="Primary")
     bar=ttk.Frame(win);bar.pack(fill="x")
     if r["assay"]=="tandem":ttk.Label(bar,text="labels=红；green_labels=绿").pack(side="left")
@@ -97,7 +100,7 @@ def open_editor(parent,folder):
     if markers:ttk.Combobox(bar,textvariable=marker,values=["Primary","Merge",*markers],state="readonly",width=16).pack(side="left")
     canvas=tk.Canvas(win,bg="#222");canvas.pack(fill="both",expand=True)
     ttk.Label(win,textvariable=status).pack(fill="x")
-    state={"photo":None,"transform":None,"undo":[],"saved":False,"stroke":None,"last":None,"zoom":1.,"pan":[0.,0.],"drag":None}
+    state={"photo":None,"transform":None,"saved":False,"stroke":None,"stroke_original":None,"last":None,"zoom":1.,"pan":[0.,0.],"drag":None,"pending":None,"dirty":False}
     from .viewport import viewport
     display=tk.StringVar(value="叠加")
     def render():
@@ -116,7 +119,17 @@ def open_editor(parent,folder):
             l,t,r,b=crop;size=(max(1,round((r-l)*view.scale)),max(1,round((b-t)*view.scale)))
             state["photo"]=ImageTk.PhotoImage(Image.fromarray(rgb).resize(size,Image.Resampling.NEAREST,box=crop))
             canvas.create_image(view.x+l*view.scale,view.y+t*view.scale,image=state["photo"],anchor="nw")
-        status.set(f"{name} | 前景 {int((a>0).sum())} px² | 标签 {len(np.unique(a[a>0]))} | 复核后重新计算所有指标")
+        pending=state["pending"]
+        if pending and pending["layer"]==name and pending["tool"]==tool.get():
+            px,py=pending["point"];canvas.create_oval(view.x+px*view.scale-5,view.y+py*view.scale-5,view.x+px*view.scale+5,view.y+py*view.scale+5,outline="#ffd36a",width=2)
+            if "start" in pending:
+                px,py=pending["start"];canvas.create_oval(view.x+px*view.scale-4,view.y+py*view.scale-4,view.x+px*view.scale+4,view.y+py*view.scale+4,outline="#ff8060",width=2)
+        hint=("再点相邻对象完成合并" if pending and tool.get()=="merge" else "选择切割线终点" if pending and "start" in pending else "选择切割线起点" if pending and tool.get()=="split" else "复核后重新计算所有指标")
+        status.set(f"{name} | 前景 {int((a>0).sum())} px² | 标签 {len(np.unique(a[a>0]))} | {hint}")
+    def commit(name,updated):
+        old=labels[name]
+        if np.array_equal(old,updated):return
+        history.record(name,old);labels[name]=updated;state["dirty"]=True;render()
     def click(ev,continuing=False):
         if state["saved"] or not state["transform"]:return
         name=layer.get();a=labels[name];point=state["transform"].point(ev.x,ev.y)
@@ -125,37 +138,57 @@ def open_editor(parent,folder):
         if not region[y,x]:return
         try:
             mode=tool.get()
-            if continuing and (mode not in ("paint","erase") or state["stroke"] is None or state["stroke"][0]!=name):return
+            if continuing and (mode not in ("paint","erase") or state["stroke"]!=(name,mode)):return
             if mode=="pick":chosen.set(int(a[y,x]));return
-            updated=a.copy()
+            if mode in ("merge","split"):
+                if binary:raise ValueError("二值区域不支持实例拆分或合并")
+                p=state["pending"]
+                if p is None or p["layer"]!=name or p["tool"]!=mode:
+                    ident=int(a[y,x])
+                    if not ident:raise ValueError("请先选中一个前景对象")
+                    state["pending"]={"layer":name,"tool":mode,"point":point,"id":ident};render();return
+                if mode=="merge":
+                    updated=edit_instance(a,region,"merge",p["point"],point)
+                elif "start" not in p:
+                    p["start"]=point;render();return
+                else:updated=split_instance(a,region,p["id"],p["start"],point,min(20,radius.get()))
+                state["pending"]=None;commit(name,updated);return
             if mode=="delete":
-                if a[y,x]>0:updated[a==a[y,x]]=0
-            else:
-                rr=radius.get();val=0 if mode=="erase" else chosen.get()
-                if not 1<=rr<=200 or not 0<=val<=1000000:raise ValueError("Invalid brush radius/label")
-                if r["assay"].startswith("scratch") and val>1:raise ValueError("Scratch label must be 0/1")
-                previous=state["last"] if continuing and state["last"] is not None else (x,y)
-                paint_segment(updated,region,previous,(x,y),rr,val)
-                state["last"]=(x,y)
-            if not np.array_equal(a,updated):
-                if not continuing or state["stroke"] is None:
-                    state["undo"].append((name,a));state["undo"]=state["undo"][-max(1,min(10,128*1024*1024//a.nbytes)):]
-                labels[name]=updated;render()
-            if not continuing and mode in ("paint","erase"):
-                state["stroke"]=(name,mode)
-                if np.array_equal(a,updated):state["undo"].append((name,a));state["undo"]=state["undo"][-max(1,min(10,128*1024*1024//a.nbytes)):]
+                if int(a[y,x])>0:commit(name,edit_instance(a,region,"delete",point))
+                return
+            rr=radius.get();val=0 if mode=="erase" else chosen.get()
+            if not 1<=rr<=200 or not 0<=val<1000000:raise ValueError("Invalid brush radius/label")
+            if binary and val>1:raise ValueError("Binary label must be 0/1")
+            if not continuing:
+                state["stroke"]=(name,mode);state["stroke_original"]=a;state["last"]=point
+            updated=a.copy()
+            paint_segment(updated,region,state["last"] or point,point,rr,val)
+            state["last"]=point
+            if not np.array_equal(a,updated):labels[name]=updated;state["dirty"]=True;render()
         except Exception as ex:messagebox.showerror("校正失败",str(ex),parent=win)
+    def end_stroke(ev=None):
+        if state["stroke"] is not None:
+            name,_=state["stroke"];old=state["stroke_original"]
+            if old is not None and not np.array_equal(old,labels[name]):history.record(name,old)
+        state.update(stroke=None,stroke_original=None,last=None)
     def undo():
-        if state["saved"] or not state["undo"]:return
-        name,a=state["undo"].pop();labels[name]=a;layer.set(name);render()
+        if state["saved"]:return
+        end_stroke();state["pending"]=None
+        name=history.undo(labels)
+        if name:layer.set(name);state["dirty"]=True;render()
+    def redo():
+        if state["saved"]:return
+        end_stroke();state["pending"]=None
+        name=history.redo(labels)
+        if name:layer.set(name);state["dirty"]=True;render()
     def confirm():
         if state["saved"]:return
+        end_stroke();state["pending"]=None
         reviewer=simpledialog.askstring("确认复核","输入复核者ID；确认已检查所有时间点/通道",parent=win)
         if not reviewer:return
         try:save_correction(folder,labels,reviewer);state["saved"]=True;status.set("复核已保存；使用汇总复核重新计算 Excel。")
         except Exception as ex:messagebox.showerror("保存失败",str(ex),parent=win)
-    ttk.Button(bar,text="撤销",command=undo).pack(side="left");ttk.Button(bar,text="确认保存",command=confirm).pack(side="left")
-    def end_stroke(ev=None):state.update(stroke=None,last=None)
+    ttk.Button(bar,text="撤销",command=undo).pack(side="left");ttk.Button(bar,text="重做",command=redo).pack(side="left");ttk.Button(bar,text="确认保存",command=confirm).pack(side="left")
     def zoom(factor):
         end_stroke();state["zoom"]=max(1.,min(16.,state["zoom"]*factor));render()
     def fit():
@@ -169,12 +202,27 @@ def open_editor(parent,folder):
     ttk.Button(controls,text="缩小",command=lambda:zoom(.8)).pack(side="left")
     ttk.Button(controls,text="适应窗口",command=fit).pack(side="left")
     cb=ttk.Combobox(controls,textvariable=display,values=["叠加","原图","掩膜"],state="readonly",width=9);cb.pack(side="left",padx=8);cb.bind("<<ComboboxSelected>>",lambda ev:render())
-    def new_label():chosen.set(1 if r["assay"].startswith("scratch") else int(labels[layer.get()].max())+1);tool.set("paint")
+    def new_label():
+        if state["saved"]:return
+        end_stroke();state["pending"]=None;chosen.set(1 if binary else int(labels[layer.get()].max())+1);tool.set("paint")
     ttk.Button(controls,text="新增标签",command=new_label).pack(side="left")
-    ttk.Label(controls,text="滚轮缩放 · 右键拖动 · 左键绘制").pack(side="left",padx=8)
+    if not binary:
+        ttk.Radiobutton(controls,text="合并相邻对象",variable=tool,value="merge").pack(side="left",padx=3)
+        ttk.Radiobutton(controls,text="切线拆分",variable=tool,value="split").pack(side="left",padx=3)
+    ttk.Button(controls,text="取消选择",command=lambda:(state.update(pending=None),render())).pack(side="left")
+    ttk.Label(controls,text="滚轮缩放 · 右键拖动").pack(side="left",padx=6)
     canvas.bind("<MouseWheel>",lambda ev:zoom(1.25 if ev.delta>0 else .8));canvas.bind("<Button-4>",lambda ev:zoom(1.25));canvas.bind("<Button-5>",lambda ev:zoom(.8));canvas.bind("<ButtonPress-3>",pan_start);canvas.bind("<B3-Motion>",pan_move)
     canvas.bind("<Button-1>",lambda ev:(end_stroke(),click(ev)));canvas.bind("<B1-Motion>",lambda ev:click(ev,True));canvas.bind("<ButtonRelease-1>",end_stroke);canvas.bind("<Configure>",lambda ev:render());layer.trace_add("write",lambda *args:render());marker.trace_add("write",lambda *args:render())
-    render()
+    def reset_pending(*args):
+        end_stroke();state["pending"]=None;render()
+    tool.trace_add("write",reset_pending);layer.trace_add("write",reset_pending)
+    win.bind("<Control-z>",lambda ev:undo());win.bind("<Control-y>",lambda ev:redo());win.bind("<Escape>",lambda ev:(state.update(pending=None),render()))
+    def close():
+        end_stroke()
+        if state["dirty"] and not state["saved"] and not messagebox.askyesno("未保存复核","放弃本次未保存的人工修改？",parent=win):return
+        win.destroy()
+    win.protocol("WM_DELETE_WINDOW",close)
+    render();return win
 
 
 def paint_segment(labels,region,start,end,radius,value):
