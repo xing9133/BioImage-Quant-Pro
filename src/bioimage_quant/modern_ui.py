@@ -98,6 +98,8 @@ class Workbench:
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
         self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.click_origin=None;self.click_moved=False;self.object_cache=None;self.object_hit=None;self.object_window=None;self.display_folder=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
+        from .display_cache import DisplayCache
+        self.display_cache=DisplayCache()
         self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500;self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False;self.primary_max=255.
         self.parameter_lock=None;self.calibration_output=None;self.recommendation=None;self.show_advanced=tk.BooleanVar(value=False)
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
@@ -410,6 +412,9 @@ class Workbench:
     def bind_results(self,folder):
         self.result_dir=folder;self.output_map={i:folder/f"case_{i+1:05d}" for i in range(len(self.cases)) if (folder/f"case_{i+1:05d}"/"manifest.json").is_file()}
         self.refresh()
+    def original_display(self,c):
+        def load(path,channel,rgb):return load_rgb_local(path) if rgb else load_plane(path,channel)
+        return self.display_cache.get(c["image"],c.get("image_channel"),self.assay in RGB,load)
     def show_view(self):
         i=self.selected()
         if i is None:return
@@ -418,10 +423,9 @@ class Workbench:
         mode=self.view.get()
         scope="局部临时预览（正式ROI不变）" if folder and folder==self.preview_dir and self.preview_signature is None else "临时预览" if folder and folder==self.preview_dir else "历史批次"
         if mode=="原图":
-            a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
-            self.primary_max=float(np.max(a));self.sync_slider()
-            self.preview_image=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
-            self.caption.configure(text=f"{Path(c['image']).name} · {a.shape[1]} × {a.shape[0]} · {a.dtype}")
+            self.preview_image,meta=self.original_display(c)
+            self.primary_max=meta["maximum"];self.sync_slider()
+            self.caption.configure(text=f"{Path(c['image']).name} · {meta['shape'][1]} × {meta['shape'][0]} · {meta['dtype']}")
         elif not folder:
             self.view.set("原图");raise ValueError("请先预览分割或运行分析")
         elif mode=="结果摘要":
@@ -429,8 +433,7 @@ class Workbench:
             self.summary_text="\n".join(f"{k}: {v}" for k,v in list(m["metrics"].items())[:12])+"\n"+"\n".join(m.get("warnings",[])[:3])
             self.caption.configure(text=scope+" · 结果摘要及警告；正式分析才生成Excel");self.render();return
         elif mode=="双图对照":
-            a,_=load_rgb_local(c["image"]) if self.assay in RGB else load_plane(c["image"],c.get("image_channel"))
-            raw=Image.fromarray(a if a.ndim==3 else visualize(a,np.zeros(a.shape,np.int32)))
+            raw,_=self.original_display(c)
             with Image.open(folder/"overlay.png") as im:overlay=im.copy()
             self.preview_image=compare_images(raw,overlay)
             self.caption.configure(text="左：原图  |  右：分割叠加  ·  "+scope)
@@ -924,7 +927,7 @@ class Workbench:
         self.root.after(100,self.poll)
     def close(self):
         if self.busy:messagebox.showinfo("分析中","请待当前本地任务结束后关闭。",parent=self.root);return
-        self.cancel_preview_timer();self.tmp.cleanup();self.root.destroy()
+        self.cancel_preview_timer();self.display_cache.clear();self.tmp.cleanup();self.root.destroy()
 
 def compare_images(raw,overlay):
     if raw.size!=overlay.size:raise ValueError("原图和分割图尺寸不一致")
