@@ -36,7 +36,7 @@ def load_plane(path,channel=None):
             elif series.axes=="CYX" and type(channel) is int and 0<=channel<series.shape[0]:
                 # Decode only the selected plane for simple page-per-channel TIFF.
                 # Other storage layouts retain tifffile's original series reader.
-                if len(series.pages)==series.shape[0] and series.pages[channel] is not None and series.pages[channel].axes=="YX" and tuple(series.pages[channel].shape)==tuple(series.shape[1:]):
+                if len(series.pages)==series.shape[0] and series.pages[channel] is not None and series.pages[channel].axes=="YX" and tuple(series.pages[channel].shape)==tuple(series.shape[1:]) and series.pages[channel].dtype==series.dtype and getattr(series,"transform",None) is None:
                     a=series.pages[channel].asarray()
                 else:a=series.asarray()[channel].copy()
             else:raise ValueError("Require YX or explicit channel index for CYX TIFF; no Z/T projection")
@@ -429,7 +429,7 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
     write_json(out/"manifest.json",report)
     return report
 
-def run_job(config,output,progress=None,review_root=None,allow_custom_source=False,*,preview_only=False):
+def run_job(config,output,progress=None,review_root=None,allow_custom_source=False,*,preview_only=False,cancelled=None):
     if config.get("schema")!=1:raise ValueError("Unsupported job schema")
     assay=config["assay"];settings=config["settings"];cases=config["cases"]
     if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc","if_multi","ihc","ihc_hscore","oil_red_o","bodipy","filipin","nc_auto","microglia","abeta","amyloid_spatial","golgi","mitochondria","puncta","ratio_image","probe_intensity","masson","sirius_red","nissl","sa_beta_gal","ttc","tandem","live_dead","tunel","puncta_pair","neurite") or not cases:raise ValueError("Unknown assay or empty job")
@@ -462,8 +462,12 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
         if json.loads((review_root/'job.json').read_text(encoding='utf-8'))!=config:raise ValueError('Review job mismatch')
     out=Path(output);out.mkdir(parents=True,exist_ok=False)
     write_json(out/"job.json",config)
-    records=[];failures=[]
+    records=[];failures=[];cancelled_fields=0
     for i,c in enumerate(cases,1):
+        if cancelled is not None and cancelled():
+            remaining=cases[i-1:];cancelled_fields=len(remaining)
+            failures.extend({**{k:x[k] for k in ("group","replicate","field")},"error":"Cancelled before field started"} for x in remaining)
+            break
         folder=out/f"case_{i:05d}"
         try:
             correction=load_correction(review_root/f'case_{i:05d}',assay,c,settings) if review_root is not None else None
@@ -505,7 +509,7 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
     _table(wb.create_sheet("Failures"),["group","replicate","field","error"],[[f[k] for k in ("group","replicate","field","error")] for f in failures])
     _table(wb.create_sheet("Notes"),["item","value"],[["status","Human-reviewed estimates; not validated." if review_root is not None else "Unreviewed research estimates; not validated."],["replicates","Independent biological repeats only; field means not pooled rates."],["missing","Incomplete repeats have blank means."],["methods","Actual parameters and source hashes in each case manifest."]])
     with (out/"results.xlsx").open("xb") as f:wb.save(f)
-    write_json(out/"batch_log.json",{"schema":1,"assay":assay,"expected":len(cases),"successful":len(records),"failures":failures,"reviewed":review_root is not None and not failures,"utc":now()})
+    write_json(out/"batch_log.json",{"schema":1,"assay":assay,"expected":len(cases),"successful":len(records),"failures":failures,"cancelled_fields":cancelled_fields,"status":"cancelled_partial" if cancelled_fields else "incomplete" if failures else "completed","reviewed":review_root is not None and not failures,"utc":now()})
     return records,failures
 
 def main():
