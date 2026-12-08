@@ -429,6 +429,11 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
     assay=config["assay"];settings=config["settings"];cases=config["cases"]
     if assay not in ("transwell","colony","scratch","scratch_pair","edu","if","coloc","nc","if_multi","ihc","ihc_hscore","oil_red_o","bodipy","filipin","nc_auto","microglia","abeta","amyloid_spatial","golgi","mitochondria","puncta","ratio_image","probe_intensity","masson","sirius_red","nissl","sa_beta_gal","ttc","tandem","live_dead","tunel","puncta_pair","neurite") or not cases:raise ValueError("Unknown assay or empty job")
     if preview_only and (len(cases)!=1 or review_root is not None):raise ValueError("Preview requires a single unreviewed field")
+    locked_sources={}
+    if config.get("parameter_lock") is not None:
+        from .batch_calibration import preflight
+        preflight(config)
+        locked_sources={r["index"]:r["sources"] for r in config["parameter_lock"]["fields"]}
     if settings.get("source_plugin") is not None:
         if not allow_custom_source:raise ValueError("Explicit custom-source authorization required")
         from .source_registry import for_job
@@ -457,7 +462,12 @@ def run_job(config,output,progress=None,review_root=None,allow_custom_source=Fal
         folder=out/f"case_{i:05d}"
         try:
             correction=load_correction(review_root/f'case_{i:05d}',assay,c,settings) if review_root is not None else None
-            records.append(analyze_case(assay,c,settings,folder,correction,allow_custom_source=allow_custom_source,preview_only=preview_only))
+            record=analyze_case(assay,c,settings,folder,correction,allow_custom_source=allow_custom_source,preview_only=preview_only)
+            if i-1 in locked_sources and {k:v["sha256"] for k,v in record["sources"].items()}!=locked_sources[i-1]:
+                import shutil
+                shutil.rmtree(folder,ignore_errors=True)
+                raise ValueError("Calibration source changed during analysis")
+            records.append(record)
         except Exception as exc:failures.append({"group":c["group"],"replicate":c["replicate"],"field":c["field"],"error":f"{type(exc).__name__}: {exc}"})
         if progress:progress(i,len(cases))
     if preview_only:
