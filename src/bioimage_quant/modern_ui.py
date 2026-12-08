@@ -96,7 +96,7 @@ class Workbench:
         root.title("BioImage Quant Pro | 科研图像定量工作站")
         root.geometry(f"{min(1440,root.winfo_screenwidth()-60)}x{min(880,root.winfo_screenheight()-100)}");root.minsize(960,600)
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
-        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
+        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.click_origin=None;self.click_moved=False;self.object_cache=None;self.object_hit=None;self.object_window=None;self.display_folder=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
         self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500;self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False;self.primary_max=255.
         self.recommendation=None;self.show_advanced=tk.BooleanVar(value=False)
@@ -158,7 +158,7 @@ class Workbench:
         ttk.Button(tools,text="−",width=3,command=lambda:self.change_zoom(.8)).pack(side="right")
         self.canvas=tk.Canvas(center,bg="#182431",highlightthickness=0);self.canvas.grid(row=1,column=0,sticky="nsew",pady=(8,5));self.canvas.bind("<Configure>",lambda e:self.render())
         self.canvas.bind("<MouseWheel>",lambda e:self.change_zoom(1.25 if e.delta>0 else .8));self.canvas.bind("<Button-4>",lambda e:self.change_zoom(1.25));self.canvas.bind("<Button-5>",lambda e:self.change_zoom(.8))
-        self.canvas.bind("<ButtonPress-1>",self.pan_start);self.canvas.bind("<B1-Motion>",self.pan_move)
+        self.canvas.bind("<ButtonPress-1>",self.pan_start);self.canvas.bind("<B1-Motion>",self.pan_move);self.canvas.bind("<ButtonRelease-1>",self.pan_end)
         self.caption=ttk.Label(center,text="添加样本后选择一张图片",style="Muted.TLabel");self.caption.grid(row=2,column=0,sticky="ew")
         actions=ttk.Frame(center,style="Card.TFrame");actions.grid(row=3,column=0,sticky="ew",pady=8)
         ttk.Label(actions,text="样本列表",style="Section.TLabel").pack(side="left")
@@ -308,6 +308,7 @@ class Workbench:
         except Exception:return None
     def invalidate_preview(self):
         self.preview_signature=None;self.preview_dir=None;self.preview_index=None
+        self.clear_object_selection();self.display_folder=None
         self.cancel_preview_timer()
     def toggle_auto_preview(self):
         self.cancel_preview_timer()
@@ -407,6 +408,7 @@ class Workbench:
         i=self.selected()
         if i is None:return
         c=self.cases[i];folder=self.preview_dir if self.preview_index==i and self.preview_dir else self.output_map.get(i)
+        self.clear_object_selection();self.display_folder=folder
         mode=self.view.get()
         scope="局部临时预览（正式ROI不变）" if folder and folder==self.preview_dir and self.preview_signature is None else "临时预览" if folder and folder==self.preview_dir else "历史批次"
         if mode=="原图":
@@ -455,18 +457,78 @@ class Workbench:
         dw=max(1,round((right-left)*scale));dh=max(1,round((bottom-top)*scale))
         visible=im.resize((dw,dh),Image.Resampling.NEAREST if self.zoom>1 else Image.Resampling.BILINEAR,box=(left,top,right,bottom))
         self.photo=ImageTk.PhotoImage(visible);self.canvas.create_image(x+left*scale,y+top*scale,image=self.photo,anchor="nw")
+        if self.object_hit is not None and self.object_cache is not None:
+            from .object_inspector import display_bbox
+            rect=display_bbox(self.object_hit["bbox"],im.size,self.object_cache["labels"].shape,self.view.get()=="双图对照")
+            self.canvas.create_rectangle(x+rect[0]*scale,y+rect[1]*scale,x+rect[2]*scale,y+rect[3]*scale,outline="#ffd36a",width=2,dash=(4,2))
     def fit(self):
         self.zoom=1.;self.pan=[0.,0.];self.render()
     def change_zoom(self,factor):
         self.zoom=max(1.,min(16.,self.zoom*factor))
         if self.zoom==1:self.pan=[0.,0.]
         self.render()
+    def clear_object_selection(self):
+        self.object_cache=None;self.object_hit=None
+        if self.object_window is not None:
+            try:self.object_window.destroy()
+            except tk.TclError:pass
+            self.object_window=None
     def pan_start(self,event):
-        self.drag=(event.x,event.y)
+        self.drag=(event.x,event.y);self.click_origin=self.drag;self.click_moved=False
     def pan_move(self,event):
+        if self.click_origin and (abs(event.x-self.click_origin[0])+abs(event.y-self.click_origin[1])>4):self.click_moved=True
         if self.drag and self.zoom>1:
             self.pan[0]+=event.x-self.drag[0];self.pan[1]+=event.y-self.drag[1]
             self.drag=(event.x,event.y);self.render()
+    def pan_end(self,event):
+        moved=self.click_moved;self.drag=None;self.click_origin=None
+        if not moved and not self.busy:self.safe(lambda:self.inspect_object(event.x,event.y))
+    def inspect_object(self,cx,cy):
+        from .object_inspector import load_index,query,image_point,table_spec
+        mode=self.view.get();folder=self.display_folder;im=self.preview_image
+        if self.assay=="coloc":
+            if mode!="骨架 / 合并" or not folder or not (folder/"cell_marker_overlay.png").exists():return
+        elif mode not in ("分割叠加","二值掩膜","双图对照") or not table_spec(self.assay):return
+        if folder is None or im is None:return
+        cw,ch=max(1,self.canvas.winfo_width()),max(1,self.canvas.winfo_height())
+        scale=min(max(1,cw-12)/im.width,max(1,ch-12)/im.height)*self.zoom
+        x=cw/2+self.pan[0]-im.width*scale/2;y=ch/2+self.pan[1]-im.height*scale/2
+        px,py=(cx-x)/scale,(cy-y)/scale
+        if not 0<=px<im.width or not 0<=py<im.height:return
+        if self.object_cache is None:self.object_cache=load_index(folder)
+        point=image_point(px,py,im.size,self.object_cache["labels"].shape,mode=="双图对照")
+        if point is None:return
+        hit=query(self.object_cache,*point);self.object_hit=hit
+        if hit is None:
+            if self.object_window is not None:
+                self.object_window.destroy();self.object_window=None
+            self.status.set("当前像素为背景 · 未选中候选对象");self.render();return
+        self.render();self.show_object_details(hit)
+    def show_object_details(self,hit):
+        if self.object_window is None or not self.object_window.winfo_exists():
+            self.object_window=tk.Toplevel(self.root);self.object_window.geometry("450x530");self.object_window.transient(self.root)
+        win=self.object_window
+        for w in win.winfo_children():w.destroy()
+        win.title("对象定量明细 · "+str(hit["id"]))
+        scope="临时预览" if self.object_cache["preview"] else "已人工复核结果" if self.object_cache["reviewed"] else "未复核正式分析"
+        ttk.Label(win,text=hit["kind"]+" #"+str(hit["id"])+" · "+scope,style="Section.TLabel",padding=10).pack(anchor="w")
+        ttk.Label(win,text="原始像素坐标："+str(hit["click"])+"；黄色框为对象外接矩形。",wraplength=410,padding=8).pack(anchor="w")
+        body=ttk.Frame(win,padding=8);body.pack(fill="both",expand=True)
+        tree=ttk.Treeview(body,columns=("key","value"),show="headings");tree.heading("key",text="指标");tree.heading("value",text="测量值")
+        tree.column("key",width=260,stretch=True);tree.column("value",width=130,stretch=True)
+        sc=ttk.Scrollbar(body,orient="vertical",command=tree.yview);tree.configure(yscrollcommand=sc.set);sc.pack(side="right",fill="y");tree.pack(side="left",fill="both",expand=True)
+        names={"label":"对象编号","cell_label":"细胞编号","area_px2":"面积 (px²)","area_um2":"面积 (μm²)","mfi_raw":"原始平均荧光强度","ctcf":"背景校正积分荧光","classification":"分类","assigned_cell_label":"归属细胞编号","touches_invalid_boundary":"接触有效区域边界","skeleton_length_px":"骨架长度 (px)","skeleton_length_um":"骨架长度 (μm)"}
+        for k,v in hit["row"].items():
+            if v is None or v=="":value="—"
+            elif isinstance(v,float):value=f"{v:.6g}"
+            else:value=str(v)
+            tree.insert("","end",values=(names.get(k,k),value))
+        ttk.Label(win,text="仅展示该实例已计算的指标；不是新的生物学分类或准确性认证。",wraplength=410,padding=8).pack(anchor="w")
+        def close():
+            self.object_hit=None;self.object_window=None;win.destroy();self.render()
+        win.protocol("WM_DELETE_WINDOW",close)
+        self.status.set("已选中 "+hit["kind"]+" #"+str(hit["id"])+" · "+scope)
+
     def start(self,d,out,kind,review_root=None):
         custom=d["settings"].get("source_plugin") is not None
         if custom:
