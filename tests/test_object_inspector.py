@@ -19,7 +19,7 @@ def test_preview_and_formal_object_identity(tmp_path):
     assert query(aidx,0,0) is None
     assert not (folder/"objects.csv").exists() and not (folder.parent/"results.xlsx").exists()
     (folder/"preview_objects.json").write_text("[]",encoding="utf-8")
-    with pytest.raises(ValueError,match="hash"):load_index(folder)
+    with pytest.raises(ValueError,match="哈希"):load_index(folder)
 
 def test_coloc_query_requires_independent_cells(tmp_path):
     a=np.zeros((32,32),np.uint16);b=a.copy();a[8:16,8:16]=900;b[8:12,8:16]=500
