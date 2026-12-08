@@ -99,7 +99,7 @@ class Workbench:
         self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.click_origin=None;self.click_moved=False;self.object_cache=None;self.object_hit=None;self.object_window=None;self.display_folder=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
         self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500;self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False;self.primary_max=255.
-        self.recommendation=None;self.show_advanced=tk.BooleanVar(value=False)
+        self.parameter_lock=None;self.calibration_output=None;self.recommendation=None;self.show_advanced=tk.BooleanVar(value=False)
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
         self.progress=tk.DoubleVar(value=0)
         root.grid_columnconfigure(1,weight=1);root.grid_rowconfigure(0,weight=1)
@@ -183,6 +183,11 @@ class Workbench:
         self.formcanvas.bind("<Leave>",lambda e:self.formcanvas.unbind_all("<MouseWheel>"))
         preview_controls=ttk.Frame(params,style="Card.TFrame");preview_controls.grid(row=3,column=0,sticky="ew",pady=(6,3))
         self.button(preview_controls,"智能推荐并预览",self.recommend_parameters,True).pack(fill="x",pady=(0,3))
+        self.button(preview_controls,"多图联合校准",self.open_calibration).pack(fill="x",pady=(0,3))
+        preset_row=ttk.Frame(preview_controls);preset_row.pack(fill="x")
+        self.button(preset_row,"保存预设",self.export_preset).pack(side="left",expand=True,fill="x")
+        self.button(preset_row,"加载预设",self.import_preset).pack(side="left",expand=True,fill="x")
+        self.button(preview_controls,"解除参数锁定",self.unlock_parameters).pack(fill="x",pady=(0,3))
         self.button(preview_controls,"强度直方图 / 阈值",self.open_histogram).pack(fill="x",pady=(0,3))
         ttk.Checkbutton(preview_controls,text="自动预览（调参后更新）",variable=self.auto_preview,command=self.toggle_auto_preview).pack(anchor="w")
         ttk.Label(preview_controls,text="F5 手动预览 · 原始分辨率计算",style="Muted.TLabel").pack(anchor="w")
@@ -214,7 +219,7 @@ class Workbench:
     def switch(self,k):
         if self.busy or k==self.assay:return
         if self.cases and not messagebox.askyesno("切换实验","当前样本列表将清空，请先保存任务。继续？",parent=self.root):return
-        self.recommendation=None;self.assay=k;self.cases=[];self.settings=defaults(k);self.result_dir=None;self.output_map={};self.preview_dir=None
+        self.parameter_lock=None;self.recommendation=None;self.assay=k;self.cases=[];self.settings=defaults(k);self.result_dir=None;self.output_map={};self.preview_dir=None
         self.title.configure(text=NAMES[k]);self.highlight();self.make_form();self.refresh()
     def home(self):
         win=tk.Toplevel(self.root);win.title("BioImage Quant Pro · 快速开始");win.configure(bg=BG);win.geometry("860x660");win.minsize(650,520)
@@ -299,7 +304,7 @@ class Workbench:
     def selected_job(self):
         i=self.selected()
         if i is None:return None
-        d=self.config();d["cases"]=[d["cases"][i]]
+        d=self.config();d.pop("parameter_lock",None);d["cases"]=[d["cases"][i]]
         return d
     def current_preview_signature(self):
         try:
@@ -347,6 +352,7 @@ class Workbench:
         result={"schema":1,"assay":self.assay,"settings":d,"cases":copy.deepcopy(self.cases)}
         rec=self.recommendation
         if rec and rec.get("assay")==self.assay and rec.get("settings")==d and rec.get("case") in self.cases:result["initial_parameter_suggestion"]=copy.deepcopy(rec)
+        if self.parameter_lock is not None:result["parameter_lock"]=copy.deepcopy(self.parameter_lock)
         json.dumps(result,allow_nan=False)
         return result
     def choose_file(self,title):
@@ -389,7 +395,7 @@ class Workbench:
         self.apply_job(json.loads(Path(p).read_text(encoding="utf-8")))
     def apply_job(self,d):
         if d["schema"]!=1 or d["assay"] not in NAMES:raise ValueError("不支持的任务")
-        self.recommendation=copy.deepcopy(d.get("initial_parameter_suggestion"));self.assay=d["assay"];self.cases=d["cases"];self.settings=d["settings"];self.result_dir=None;self.output_map={};self.preview_dir=None
+        self.parameter_lock=copy.deepcopy(d.get("parameter_lock"));self.recommendation=copy.deepcopy(d.get("initial_parameter_suggestion"));self.assay=d["assay"];self.cases=d["cases"];self.settings=d["settings"];self.result_dir=None;self.output_map={};self.preview_dir=None
         self.title.configure(text=NAMES[self.assay]);self.highlight();self.make_form();self.refresh()
     def save(self):
         d=self.config();p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".json")
@@ -595,15 +601,94 @@ class Workbench:
     def run(self):
         d=self.config()
         if not d["cases"]:raise ValueError("请添加样本")
+        from .batch_calibration import preflight
+        check=preflight(d)
         self.cancel_preview_timer()
         checked=self.current_preview_valid()
         msg=("当前视野的预览与参数一致。请确认已检查代表性对照视野的分割、掩膜和警告。"
              if checked else "当前视野没有与最新参数及文件一致的有效预览。建议先预览并检查代表性对照视野。仍要跳过预览直接分析？")
+        if check["locked"]:msg="代表性视野已确认锁定，校准文件及任务一致。"+msg
         if not messagebox.askyesno("确认批量分析",msg+"\n\n将统一参数应用于 "+str(len(d["cases"]))+" 个视野，不按分组自动调参。",parent=self.root):
             self.schedule_preview();return
         p=filedialog.askdirectory(parent=self.root,title="选择分析结果保存位置")
         if p:self.start(d,Path(p)/datetime.now().strftime("analysis_%Y%m%d_%H%M%S_%f"),"batch")
         else:self.schedule_preview()
+    def unlock_parameters(self):
+        if self.parameter_lock is None:self.status.set("当前无参数锁定");return
+        if messagebox.askyesno("解除锁定","解除校准参数锁定？原有批次及记录不变。",parent=self.root):
+            self.parameter_lock=None;self.status.set("已解除锁定 · 建议修改后重新多图校准")
+    def export_preset(self):
+        from .batch_calibration import preset
+        name=simpledialog.askstring("实验参数预设","输入预设名称（建议包含染色、倍率、版本）",parent=self.root)
+        if not name:return
+        d=self.config();data=preset(d["assay"],d["settings"],name)
+        p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".json",filetypes=[("参数预设","*.json")])
+        if p:
+            from .workspace import write_json
+            write_json(p,data);self.status.set("已保存独立参数预设 · 不包含样本文件或校准锁")
+    def import_preset(self):
+        from .batch_calibration import load_preset
+        p=filedialog.askopenfilename(parent=self.root,filetypes=[("参数预设","*.json")])
+        if not p:return
+        settings=load_preset(p,self.assay)
+        if not messagebox.askyesno("应用参数预设","替换当前参数并解除原校准锁？请使用新实验的代表性视野重新预览。",parent=self.root):return
+        self.parameter_lock=None;self.recommendation=None;self.settings=settings;self.make_form();self.parameters_changed()
+    def open_calibration(self):
+        if self.busy:return
+        d=self.config()
+        if len(d["cases"])<2:raise ValueError("至少添加两张代表性图像")
+        win=tk.Toplevel(self.root);win.title("多图联合校准");win.geometry("620x460");win.transient(self.root);win.grab_set()
+        ttk.Label(win,text="选择2–6张代表性校准图（建议含不同独立重复及对照）。所有图使用同一套参数。",wraplength=570,padding=12).pack(anchor="w")
+        lb=tk.Listbox(win,selectmode="extended",exportselection=False);lb.pack(fill="both",expand=True,padx=12,pady=6)
+        for i,c in enumerate(d["cases"]):lb.insert("end",f'{i+1} · {c["group"]} / {c["replicate"]} / {c["field"]} · {Path(c["image"]).name}')
+        def start():
+            ids=list(lb.curselection())
+            if not 2<=len(ids)<=6:messagebox.showerror("校准","请选择2–6张图",parent=win);return
+            win.destroy();self.safe(lambda:self.start_calibration(d,ids))
+        ttk.Button(win,text="统一参数预览",command=start).pack(pady=10)
+    def start_calibration(self,d,ids):
+        from .batch_calibration import calibrate,job_identity
+        if self.busy or job_identity(self.config())!=job_identity(d):raise ValueError("任务已变化")
+        self.cancel_preview_timer();self.busy=True;self.running_kind="calibration"
+        self.status.set("多图统一参数预览中…");self.progress.set(0)
+        for b in self.work_buttons:b.state(["disabled"])
+        out=Path(self.tmp.name)/datetime.now().strftime("calibration_%Y%m%d_%H%M%S_%f")
+        def worker():
+            try:self.events.put(("calibration",(out,calibrate(d,ids,out,lambda i,n:self.events.put(("progress",100*i/n))))))
+            except Exception as exc:
+                shutil.rmtree(out,ignore_errors=True);self.events.put(("error",str(exc)))
+        threading.Thread(target=worker,daemon=True).start()
+    def show_calibration(self,out,report):
+        from .batch_calibration import confirm,job_identity
+        if self.calibration_output and self.calibration_output!=out:shutil.rmtree(self.calibration_output,ignore_errors=True)
+        self.calibration_output=out
+        if job_identity(self.config())!=report["job_identity"]:
+            self.status.set("任务已改变 · 校准结果已过期");return
+        win=tk.Toplevel(self.root);win.title("联合校准结果 · 逐图检查");win.geometry("1000x670");win.transient(self.root);win.grab_set()
+        left=ttk.Frame(win,padding=10);left.pack(side="left",fill="y")
+        right=ttk.Frame(win,padding=10);right.pack(side="left",fill="both",expand=True)
+        lb=tk.Listbox(left,width=28,height=9,exportselection=False);lb.pack(fill="x")
+        details=tk.Text(left,width=36,height=18,wrap="word");details.pack(fill="both",expand=True)
+        image=ttk.Label(right);image.pack(fill="both",expand=True)
+        seen=set()
+        for row in report["fields"]:lb.insert("end",f'{row["group"]}/{row["replicate"]}/{row["field"]} · {row["status"]}')
+        def show(ev=None):
+            ids=lb.curselection()
+            if not ids:return
+            i=int(ids[0]);row=report["fields"][i];seen.add(i)
+            details.delete("1.0","end");details.insert("1.0",json.dumps({k:row.get(k) for k in ("metrics","warnings","qc","error") if k in row},ensure_ascii=False,indent=2))
+            if row["status"]=="computed":
+                with Image.open(row["overlay"]) as im:pic=im.copy()
+                pic.thumbnail((680,580));image.photo=ImageTk.PhotoImage(pic);image.configure(image=image.photo,text="")
+            else:image.configure(image="",text="此视野计算失败")
+        def lock():
+            try:
+                if len(seen)!=len(report["fields"]):raise ValueError("请逐张查看所有校准视野")
+                if not messagebox.askyesno("确认锁定","确认已检查全部代表性视野及警告？此操作仅锁定统一参数，并非准确率验收。",parent=win):return
+                self.parameter_lock=confirm(self.config(),report);self.status.set("多图校准已确认 · 参数与样本锁定");win.destroy()
+            except Exception as e:messagebox.showerror("锁定失败",str(e),parent=win)
+        ttk.Button(left,text="确认并锁定参数",command=lock,state="normal" if report["complete"] else "disabled").pack(fill="x",pady=6)
+        lb.bind("<<ListboxSelect>>",show);lb.selection_set(0);show()
     def review(self):
         i=self.selected()
         if self.assay in NO_REVIEW:raise ValueError("该模式须通过修改参数或输入掩膜重新分析")
@@ -798,6 +883,8 @@ class Workbench:
                         self.schedule_preview()
                     else:messagebox.showerror("分析失败",explain_error(value)+"\n\n技术信息："+value,parent=self.root)
                     continue
+                if kind=="calibration":
+                    self.progress.set(100);self.status.set("联合校准计算完成 · 请逐图检查");self.safe(lambda:self.show_calibration(*value));continue
                 if kind=="channel_inspector":
                     if self.current_preview_signature()==self.channel_inspector_signature:
                         self.status.set("多通道显示就绪 · 伪彩色不改变定量");self.show_channel_inspector(value)
