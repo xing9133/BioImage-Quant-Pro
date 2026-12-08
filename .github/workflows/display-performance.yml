@@ -1,0 +1,25 @@
+name: Display performance baseline
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'benchmarks/display_performance.py'
+      - '.github/workflows/display-performance.yml'
+permissions:
+  contents: read
+jobs:
+  performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e . imagecodecs
+      - run: python benchmarks/display_performance.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: display-performance
+          path: display_performance.json
