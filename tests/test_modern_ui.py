@@ -483,3 +483,46 @@ def test_review_editor_split_undo_redo_save_and_recompute(tmp_path,monkeypatch):
         assert r[0]["metrics"]["droplet_candidate_count"]==1
         win.destroy()
     finally:root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_multi_field_calibration_gallery_and_lock(tmp_path,monkeypatch):
+    import time
+    import tkinter as tk
+    from tkinter import ttk
+    import numpy as np
+    import tifffile
+    from bioimage_quant import modern_ui as ui
+    from bioimage_quant.batch_calibration import preflight
+    cases=[]
+    for i in range(2):
+        a=np.zeros((32,32),np.uint16);a[5:12,5:12]=500+i*100
+        p=tmp_path/f"{i}.tif";tifffile.imwrite(p,a)
+        cases.append({"group":"G"+str(i),"replicate":"R"+str(i),"field":"F","image":str(p)})
+    root=tk.Tk()
+    monkeypatch.setattr(ui.messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    monkeypatch.setattr(ui.messagebox,"askyesno",lambda *a,**kw:True)
+    def walk(w):
+        yield w
+        for child in w.winfo_children():yield from walk(child)
+    def pump(pred):
+        deadline=time.monotonic()+30
+        while not pred() and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert pred()
+    try:
+        app=ui.Workbench(root)
+        app.apply_job({"schema":1,"assay":"bodipy","settings":defaults("bodipy"),"cases":cases});root.update()
+        app.open_calibration();root.update()
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and w.title()=="多图联合校准")
+        lb=next(w for w in walk(win) if isinstance(w,tk.Listbox));lb.selection_set(0,1)
+        next(w for w in walk(win) if isinstance(w,ttk.Button) and w.cget("text")=="统一参数预览").invoke()
+        pump(lambda:any(isinstance(w,tk.Toplevel) and "联合校准结果" in w.title() for w in root.winfo_children()))
+        win=next(w for w in root.winfo_children() if isinstance(w,tk.Toplevel) and "联合校准结果" in w.title())
+        lb=next(w for w in walk(win) if isinstance(w,tk.Listbox));lb.selection_clear(0,"end");lb.selection_set(1);lb.event_generate("<<ListboxSelect>>");root.update()
+        next(w for w in walk(win) if isinstance(w,ttk.Button) and w.cget("text")=="确认并锁定参数").invoke()
+        assert preflight(app.config())["locked"]
+        app.fields[("threshold",)][0].set("300");root.update()
+        with pytest.raises(ValueError,match="锁定"):preflight(app.config())
+        app.unlock_parameters();assert "parameter_lock" not in app.config()
+    finally:
+        app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
