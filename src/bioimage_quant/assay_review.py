@@ -92,7 +92,9 @@ def open_editor(parent,folder):
     bar=ttk.Frame(win);bar.pack(fill="x")
     if r["assay"]=="tandem":ttk.Label(bar,text="labels=红；green_labels=绿").pack(side="left")
     ttk.Combobox(bar,textvariable=layer,values=names,state="readonly",width=15).pack(side="left")
-    for name,val in [("擦除","erase"),("画笔","paint"),("删除对象","delete"),("拾取标签","pick")]:
+    modes=[("擦除","erase"),("画笔","paint"),("拾取标签","pick")]
+    if not binary:modes.insert(2,("删除对象","delete"))
+    for name,val in modes:
         ttk.Radiobutton(bar,text=name,variable=tool,value=val).pack(side="left")
     ttk.Label(bar,text="半径").pack(side="left");ttk.Spinbox(bar,from_=1,to=200,textvariable=radius,width=5).pack(side="left")
     ttk.Label(bar,text="标签ID").pack(side="left");ttk.Entry(bar,textvariable=chosen,width=6).pack(side="left")
@@ -154,6 +156,7 @@ def open_editor(parent,folder):
                 else:updated=split_instance(a,region,p["id"],p["start"],point,min(20,radius.get()))
                 state["pending"]=None;commit(name,updated);return
             if mode=="delete":
+                if binary:raise ValueError("二值区域请使用局部擦除")
                 if int(a[y,x])>0:commit(name,edit_instance(a,region,"delete",point))
                 return
             rr=radius.get();val=0 if mode=="erase" else chosen.get()
@@ -186,7 +189,7 @@ def open_editor(parent,folder):
         end_stroke();state["pending"]=None
         reviewer=simpledialog.askstring("确认复核","输入复核者ID；确认已检查所有时间点/通道",parent=win)
         if not reviewer:return
-        try:save_correction(folder,labels,reviewer);state["saved"]=True;status.set("复核已保存；使用汇总复核重新计算 Excel。")
+        try:save_correction(folder,labels,reviewer);state["saved"]=True;state["dirty"]=False;status.set("复核已保存；使用汇总复核重新计算 Excel。")
         except Exception as ex:messagebox.showerror("保存失败",str(ex),parent=win)
     ttk.Button(bar,text="撤销",command=undo).pack(side="left");ttk.Button(bar,text="重做",command=redo).pack(side="left");ttk.Button(bar,text="确认保存",command=confirm).pack(side="left")
     def zoom(factor):
