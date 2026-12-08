@@ -33,7 +33,12 @@ def load_plane(path,channel=None):
             if len(f.series)!=1:raise ValueError("Require single TIFF series")
             series=f.series[0]
             if series.axes=="YX" and channel is None:a=series.asarray()
-            elif series.axes=="CYX" and type(channel) is int and 0<=channel<series.shape[0]:a=series.asarray()[channel]
+            elif series.axes=="CYX" and type(channel) is int and 0<=channel<series.shape[0]:
+                # Decode only the selected plane for simple page-per-channel TIFF.
+                # Other storage layouts retain tifffile's original series reader.
+                if len(series.pages)==series.shape[0] and series.pages[channel] is not None and series.pages[channel].axes=="YX" and tuple(series.pages[channel].shape)==tuple(series.shape[1:]):
+                    a=series.pages[channel].asarray()
+                else:a=series.asarray()[channel].copy()
             else:raise ValueError("Require YX or explicit channel index for CYX TIFF; no Z/T projection")
     else:
         if channel is not None:raise ValueError("Channel selection requires CYX TIFF")
@@ -64,8 +69,8 @@ def table_csv(path,rows):
 def visualize(image,labels,positive=None):
     if image.ndim==2:
         # Display only; native intensities retained in measurement.
-        a=image.astype(float);lo,hi=np.percentile(a,(1,99))
-        a=np.clip((a-lo)/max(1,hi-lo)*255,0,255).astype(np.uint8)
+        from .display_cache import stretch_uint
+        a=stretch_uint(image)
         rgb=np.repeat(a[...,None],3,axis=-1)
     else:rgb=image.copy()
     rgb[boundaries(labels)]=[0,255,0]
