@@ -402,3 +402,40 @@ def test_multichannel_inspector_threshold_and_display_isolation(tmp_path,monkeyp
         assert app.current_preview_valid()
     finally:
         app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_click_object_in_preview_and_clear_on_edit(tmp_path,monkeypatch):
+    import time
+    import tkinter as tk
+    from types import SimpleNamespace
+    import numpy as np
+    import tifffile
+    from bioimage_quant import modern_ui as ui
+    a=np.zeros((64,64),np.uint16);a[8:16,8:16]=900
+    p=tmp_path/"lipid.tif";tifffile.imwrite(p,a)
+    root=tk.Tk()
+    monkeypatch.setattr(ui.messagebox,"showerror",lambda *a,**kw:pytest.fail(str(a)))
+    try:
+        app=ui.Workbench(root)
+        app.apply_job({"schema":1,"assay":"bodipy","settings":defaults("bodipy"),"cases":[{"group":"G","replicate":"R","field":"F","image":str(p)}]})
+        root.update();app.preview()
+        deadline=time.monotonic()+30
+        while (app.preview_dir is None or app.busy) and time.monotonic()<deadline:root.update();time.sleep(.02)
+        assert app.preview_dir is not None and not app.busy
+        app.view.set("分割叠加");app.show_view();root.update()
+        def screen(px,py):
+            im=app.preview_image;cw,ch=app.canvas.winfo_width(),app.canvas.winfo_height()
+            scale=min(max(1,cw-12)/im.width,max(1,ch-12)/im.height)*app.zoom
+            return SimpleNamespace(x=cw/2+app.pan[0]-im.width*scale/2+px*scale,y=ch/2+app.pan[1]-im.height*scale/2+py*scale)
+        ev=screen(10.5,10.5)
+        app.pan_start(ev);app.pan_end(ev);root.update()
+        assert app.object_hit["row"]["area_px2"]==64
+        assert app.object_window.winfo_exists()
+        app.change_zoom(2);ev=screen(10.5,10.5)
+        app.pan_start(ev);app.pan_move(SimpleNamespace(x=ev.x+20,y=ev.y+10));app.pan_end(SimpleNamespace(x=ev.x+20,y=ev.y+10))
+        assert app.object_hit["id"]==1
+        app.fields[("threshold",)][0].set("950");root.update()
+        assert app.object_hit is None and app.object_window is None
+    finally:
+        app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
