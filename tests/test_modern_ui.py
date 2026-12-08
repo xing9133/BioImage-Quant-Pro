@@ -567,3 +567,26 @@ def test_batch_stop_gui_retains_partial_results(tmp_path,monkeypatch):
         assert app.cancel_button.instate(["disabled"])
     finally:
         release.set();app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
+
+
+@pytest.mark.skipif(os.environ.get("BIOIMAGE_GUI_SMOKE")!="1",reason="requires display")
+def test_secondary_tools_collapsed_and_accessible():
+    import tkinter as tk
+    from tkinter import ttk
+    from bioimage_quant.modern_ui import Workbench
+    root=tk.Tk()
+    def walk(w):
+        yield w
+        for child in w.winfo_children():yield from walk(child)
+    try:
+        app=Workbench(root);root.geometry("960x600");root.update()
+        assert not app.extra_tools.winfo_ismapped()
+        assert app.formcanvas.winfo_height()>50
+        toggle=next(w for w in walk(root) if isinstance(w,ttk.Checkbutton) and w.cget("text")=="更多工具 / 预设与结果")
+        toggle.invoke();root.update()
+        assert app.extra_tools.winfo_ismapped()
+        assert any(isinstance(w,ttk.Button) and w.cget("text")=="保存预设" for w in walk(app.extra_tools))
+        toggle.invoke();root.update()
+        assert not app.extra_tools.winfo_ismapped() and app.formcanvas.winfo_height()>50
+    finally:
+        app.cancel_preview_timer();app.tmp.cleanup();root.destroy()
