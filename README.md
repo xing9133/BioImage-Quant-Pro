@@ -133,6 +133,8 @@ Synthetic native 16-bit nuclear fixtures test four assays and actual Docker IF r
 
 Source Studio session usage ledger: request attempts, success/failure, provider/model, duration, image count, reported API token counts and unknown usage count; explicit JSON export, no key/prompt/image/source/endpoint. Codex token usage unknown, not estimated billing.
 
+Current results-tab ChatGPT review uses OpenAI's Sign in with ChatGPT open-source OAuth plan-usage flow (loopback PKCE, OS credential store, token refresh, and the public Responses API). The older Codex CLI adapter is only for optional AI-laboratory assistance. See `docs/adaptive-agent.md` for transmission and consent limits.
+
 V0.9.13: MitoTracker native-plane source optimization, connected network canonicalization, clDice and absolute footprint/skeleton length/branch/junction errors in calibration and independent registration gate. Native signal and host graph formulas preserved. No biological validation or package.
 
 Mito source tests: thin branch loss despite high Dice, topology gate, connected-ID canonicalization, synthetic native uint16 register/batch/rollback with raw integrated signal equality. Real container CI included.

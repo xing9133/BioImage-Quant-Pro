@@ -100,7 +100,7 @@ class Workbench:
         root.title("BioImage Quant Pro | 科研图像定量工作站")
         root.geometry(f"{min(1440,root.winfo_screenwidth()-60)}x{min(880,root.winfo_screenheight()-100)}");root.minsize(960,600)
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
-        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.click_origin=None;self.click_moved=False;self.object_cache=None;self.object_hit=None;self.object_window=None;self.display_folder=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None;self.ai_review_busy=False;self.ai_review_window=None;self.last_ai_review_doc=None
+        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.click_origin=None;self.click_moved=False;self.object_cache=None;self.object_hit=None;self.object_window=None;self.display_folder=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None;self.ai_review_busy=False;self.siwc_login_busy=False;self.ai_review_window=None;self.last_ai_review_doc=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
         self.result_preview_mode=False;self.result_exported=False
         from .display_cache import DisplayCache
@@ -567,71 +567,96 @@ class Workbench:
         self.result_exported=True;self.status.set("已导出完整分析结果目录："+str(target))
         messagebox.showinfo("导出完成",f"已导出分析结果及复核材料：\n{target}",parent=self.root)
     def open_ai_result_review(self):
-        if self.ai_review_busy:raise ValueError("ChatGPT 复核正在运行")
-        if self.result_preview_mode or not self.result_dir or not self.output_map:
-            raise ValueError("请先完成批量分析；单视野临时预览不能提交复核")
+        if self.ai_review_busy or self.siwc_login_busy:raise ValueError("ChatGPT operation is already running")
+        if self.result_preview_mode or not self.result_dir or not self.output_map:raise ValueError("请先完成批量分析；单视野临时预览不能提交复核")
+        from . import siwc_chatgpt
         from .codex_result_review import MAX_FIELDS
         candidates=[]
         for i,folder in sorted(self.output_map.items()):
             manifest_path=folder/"manifest.json"
             if not manifest_path.is_file():continue
-            overlay=next((folder/name for name in ("marker_merge_overlay.png","overlay.png","stained_area_overlay.png") if (folder/name).is_file()),None)
+            overlay=next((folder/name for name in ("marker_merge_overlay.png","overlay.png","stained_area_overlay.png","compartment_overlay.png") if (folder/name).is_file()),None)
             if overlay is None:continue
             try:record=json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError,json.JSONDecodeError):continue
             if i>=len(self.cases):continue
             case=self.cases[i]
-            metric_text=" · ".join(f"{key}={value}" for key,value in record.get("metrics",{}).items() if key in ("candidate_nucleus_count","object_count","candidate_cell_count","valid_nc_ratio_count","positive_area_percent","mean_nc_ratio") and value is not None)
             local_id=f'{case.get("group","")} / {case.get("replicate","")} / {case.get("field","")} · {Path(case["image"]).name}'
-            candidates.append({"index":i,"folder":folder,"manifest_path":manifest_path,"manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),"overlay":overlay,"record":record,"local_id":local_id,"metric_text":metric_text})
+            metrics=record.get("metrics",{})
+            metric_text=" · ".join(f"{k}={v}" for k,v in metrics.items() if k in ("candidate_nucleus_count","valid_nc_ratio_count","mean_nc_ratio","object_count","candidate_cell_count") and v is not None)
+            candidates.append({"folder":folder,"manifest_path":manifest_path,"manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),"overlay":overlay,"record":record,"local_id":local_id,"metric_text":metric_text})
         if not candidates:raise ValueError("结果目录中没有可复核的叠加预览")
-        win=tk.Toplevel(self.root);win.title("选择交给 ChatGPT 复核的视野");win.geometry("680x470");win.transient(self.root)
+        win=tk.Toplevel(self.root);win.title("选择交给 ChatGPT 复核的视野");win.geometry("740x540");win.transient(self.root)
         ttk.Label(win,text="选择需要复核的视野（每次最多 6 个）",style="Title.TLabel",padding=12).pack(anchor="w")
-        ttk.Label(win,text="将发送分割叠加预览、实验类型、分析指标和质量提示。不会发送原始 TIFF 文件、路径、组名或重复编号；预览像素本身仍可能包含可识别信息。",wraplength=640,padding=(12,4)).pack(anchor="w")
-        listing=tk.Listbox(win,selectmode="extended",exportselection=False,height=13)
-        listing.pack(fill="both",expand=True,padx=12,pady=8)
+        ttk.Label(win,text="通过官方 Sign in with ChatGPT 授权后，软件会把所选叠加预览和脱敏指标发送到 Responses API；不会发送原始 TIFF、文件路径、组名或重复编号。叠加图像素仍可能包含图中烧录的身份信息。",wraplength=700,padding=(12,4)).pack(anchor="w")
+        listing=tk.Listbox(win,selectmode="extended",exportselection=False,height=11);listing.pack(fill="both",expand=True,padx=12,pady=8)
         for item in candidates:listing.insert("end",item["local_id"]+(" · "+item["metric_text"] if item["metric_text"] else ""))
         for index in range(min(MAX_FIELDS,len(candidates))):listing.selection_set(index)
-        status=tk.StringVar(value="需在本机安装官方 Codex CLI，并通过 codex login 使用 ChatGPT 登录。")
-        ttk.Label(win,textvariable=status,wraplength=640,padding=(12,0,12,8)).pack(anchor="w")
-        actions=ttk.Frame(win,padding=12);actions.pack(fill="x")
-        def launch_chatgpt_login():
-            from .codex_bridge import start_chatgpt_login
-            start_chatgpt_login()
-            messagebox.showinfo("ChatGPT 登录", "已打开官方 Codex 登录窗口。请在其中选择“Continue with ChatGPT”并完成登录；完成后回到软件重新发起复核。\n\n若当前 CLI 已登录其他认证方式，请先在终端运行 codex logout，再运行 codex login。",parent=win)
+        actions=ttk.Frame(win,padding=10);actions.pack(fill="x")
+        try:connected=siwc_chatgpt.accounts()
+        except Exception as exc:connected=[];init_error=str(exc)
+        else:init_error=""
+        def display(row):return f'{row.get("email") or row.get("subject_hint") or "ChatGPT account"} · {row["client_id"][-8:]}'
+        choices={display(row):row["client_id"] for row in connected}
+        active=next((row for row in connected if row.get("active")),None)
+        account_choice=tk.StringVar(value=display(active) if active else "")
+        account_box=ttk.Combobox(actions,textvariable=account_choice,values=list(choices),state="readonly",width=30)
+        account_box.pack(side="left",padx=(0,8))
+        status=tk.StringVar(value=("系统安全凭据库不可用："+init_error) if init_error else ("已连接 ChatGPT："+display(active) if active else "尚未连接 ChatGPT；点击登录后将在系统浏览器中完成 OAuth 授权。"))
+        ttk.Label(win,textvariable=status,wraplength=700,padding=(12,0,12,8)).pack(anchor="w")
+        def select_account(_event=None):
+            client_id=choices.get(account_choice.get())
+            if client_id:
+                siwc_chatgpt.select_account(client_id);status.set("当前 ChatGPT 账号："+account_choice.get())
+        account_box.bind("<<ComboboxSelected>>",select_account)
+        login_state={"window":win,"status":status,"box":account_box,"choice":account_choice,"choices":choices}
+        def launch_login(add_account=False):
+            if self.siwc_login_busy:return
+            selected=choices.get(account_choice.get())
+            client_id=None if add_account or not selected else selected
+            self.siwc_login_busy=True
+            status.set("正在打开系统浏览器；请在 OpenAI 页面完成 ChatGPT 账号和套餐授权…")
+            def worker():
+                try:
+                    account=siwc_chatgpt.sign_in(client_id)
+                    self.events.put(("siwc_signin",(account,None,login_state)))
+                except Exception as exc:self.events.put(("siwc_signin",(None,str(exc),login_state)))
+            threading.Thread(target=worker,daemon=True).start()
         def start_review():
             selected=list(listing.curselection())
             if not selected:messagebox.showerror("选择视野","至少选择一个视野。",parent=win);return
             if len(selected)>MAX_FIELDS:messagebox.showerror("选择视野",f"每次最多选择 {MAX_FIELDS} 个视野。",parent=win);return
-            chosen=[candidates[i] for i in selected]
-            consent=("现在将通过本机官方 Codex CLI 和你的 ChatGPT 登录，把所选视野的分割叠加 PNG、实验类型、数值指标、算法说明及质量警告发送给 ChatGPT。\n\n"
-                     "不会发送原始 TIFF 文件、文件路径、组名、重复编号或任务 JSON。PNG 包含原始图像像素，图内烧录的标签仍可能暴露身份信息。ChatGPT 返回的意见仅供质量检查，不会改变或确认任何定量结果。\n\n继续发送？")
+            try:
+                select_account()
+                if siwc_chatgpt.active_account() is None:raise ValueError("请先使用 Continue with ChatGPT 完成官方账号授权。")
+            except Exception as exc:messagebox.showerror("ChatGPT 账号",str(exc),parent=win);return
+            consent=("将通过官方 Sign in with ChatGPT 授权的账号和 OpenAI Responses API，把所选叠加预览、实验类型、数值指标、方法说明和质量警告发送给 ChatGPT。\n\n"
+                     "不会发送原始 TIFF、文件路径、组名、重复编号或任务 JSON。PNG 本身包含图像像素，图中烧录的标签仍可能暴露身份信息。意见只作质量复核，不会改变定量结果。\n\n继续发送？")
             if not messagebox.askyesno("授权 ChatGPT 复核",consent,parent=win):return
             win.destroy();self.ai_review_busy=True;self.ai_review_button.state(["disabled"])
             report_win=tk.Toplevel(self.root);report_win.title("ChatGPT 分析结果复核");report_win.geometry("760x560");report_win.transient(self.root)
             text=tk.Text(report_win,wrap="word",height=25);text.pack(fill="both",expand=True,padx=12,pady=12)
-            text.insert("1.0","正在检查 ChatGPT 登录并提交所选叠加预览与脱敏指标…\n此意见不会修改分析结果。")
+            text.insert("1.0","正在使用已授权的 ChatGPT 账号检查所选预览…\n此意见不会修改分析结果。")
             text.configure(state="disabled");self.ai_review_window=report_win
-            save_button=ttk.Button(report_win,text="另存复核意见",state="disabled");save_button.pack(anchor="e",padx=12,pady=(0,12))
-            save_button.configure(command=lambda:self.save_ai_result_review())
-            payload=[];local_snapshot=[]
-            for item in chosen:
-                record=item["record"]
-                effective=record.get("effective",{})
-                safe_parameters={key:effective[key] for key in ("nuclear_threshold_raw","cell_threshold_raw","min_area","seed_distance","watershed","compartment_source") if key in effective}
+            save_button=ttk.Button(report_win,text="另存复核意见",state="disabled");save_button.pack(anchor="e",padx=12,pady=(0,12));save_button.configure(command=self.save_ai_result_review)
+            payload=[];snapshot=[]
+            for index in selected:
+                item=candidates[index];record=item["record"];effective=record.get("effective",{})
+                safe_parameters={key:effective[key] for key in ("nuclear_threshold_raw","cell_threshold_raw","cell_threshold","min_area","seed_distance","compartment_source","cytoplasm_inner_distance_px","cytoplasm_outer_distance_px") if key in effective}
                 payload.append({"metrics":record.get("metrics",{}),"warnings":record.get("warnings",[]),"method":json.dumps({"algorithm":record.get("algorithm",""),"parameters":safe_parameters},ensure_ascii=False),"overlay":item["overlay"]})
-                local_snapshot.append({"id":item["local_id"],"manifest_path":item["manifest_path"],"manifest_sha256":item["manifest_sha256"]})
+                snapshot.append({"id":item["local_id"],"manifest_path":item["manifest_path"],"manifest_sha256":item["manifest_sha256"]})
             assay=self.assay
-            def worker():
+            def review_worker():
                 try:
                     from .codex_result_review import review
                     result=review(assay,payload,consent=True)
-                    self.events.put(("ai_result_review",(result,None,local_snapshot,assay)))
-                except Exception as exc:self.events.put(("ai_result_review",(None,str(exc),local_snapshot,assay)))
-            threading.Thread(target=worker,daemon=True).start()
+                    self.events.put(("ai_result_review",(result,None,snapshot,assay)))
+                except Exception as exc:self.events.put(("ai_result_review",(None,str(exc),snapshot,assay)))
+            threading.Thread(target=review_worker,daemon=True).start()
+        ttk.Button(actions,text="Continue with ChatGPT",command=lambda:launch_login(False)).pack(side="left",padx=(0,6))
+        ttk.Button(actions,text="添加/切换账号",command=lambda:launch_login(True)).pack(side="left",padx=(0,6))
         ttk.Button(actions,text="发送并复核",command=start_review,style="Accent.TButton").pack(side="right")
-        ttk.Button(actions,text="取消",command=win.destroy).pack(side="right",padx=8)
-        ttk.Button(actions,text="使用 ChatGPT 登录",command=lambda:self.safe(launch_chatgpt_login)).pack(side="left")
+
     def _format_ai_result_review(self,report):
         severity={"critical":"严重问题","warning":"需要检查","info":"提示"}
         lines=["ChatGPT 复核意见（仅供参考，不是准确性认证）","",report.get("summary","")]
@@ -658,7 +683,7 @@ class Workbench:
                 self.status.set("复核已丢弃：分析结果在请求期间发生变化，请重新提交")
                 if text and text.winfo_exists():text.configure(state="normal");text.delete("1.0","end");text.insert("1.0","所选分析结果在复核期间发生变化，意见未关联到当前结果。请重新运行复核。");text.configure(state="disabled")
                 return
-        self.last_ai_review_doc={"schema":1,"utc":datetime.now().astimezone().isoformat(),"assay":assay,"provider":"ChatGPT-authenticated official Codex CLI","scope":"Selected overlays, sanitized metrics, methods and warnings; no source paths or group/replicate identifiers were sent.","fields":[{"id":x["id"],"manifest_sha256":x["manifest_sha256"]} for x in local_snapshot],"review":report,"limitations":["Model opinion is advisory and may be wrong.","It does not change, validate or approve quantitative results."]}
+        self.last_ai_review_doc={"schema":1,"utc":datetime.now().astimezone().isoformat(),"assay":assay,"provider":"OpenAI Responses API via Sign in with ChatGPT","scope":"Selected downscaled overlay previews, sanitized metrics, methods and warnings; no source paths or group/replicate identifiers were sent.","fields":[{"id":x["id"],"manifest_sha256":x["manifest_sha256"]} for x in local_snapshot],"review":report,"limitations":["Model opinion is advisory and may be wrong.","It does not change, validate or approve quantitative results."]}
         if text and text.winfo_exists():text.configure(state="normal");text.delete("1.0","end");text.insert("1.0",self._format_ai_result_review(report));text.configure(state="disabled")
         for button in win.winfo_children():
             if isinstance(button,ttk.Button) and button.cget("text")=="另存复核意见":button.state(["!disabled"])
@@ -1146,6 +1171,21 @@ class Workbench:
                 if kind=="progress":self.progress.set(value);continue
                 if kind=="ai_result_review":
                     self.finish_ai_result_review(*value);continue
+                if kind=="siwc_signin":
+                    account,error,state=value;self.siwc_login_busy=False
+                    win=state["window"];status=state["status"]
+                    if error:
+                        if status.winfo_exists():status.set("ChatGPT 登录未完成："+error)
+                        messagebox.showerror("Sign in with ChatGPT",error,parent=self.root)
+                    else:
+                        from . import siwc_chatgpt
+                        current=siwc_chatgpt.accounts();mapping={f'{r.get("email") or r.get("subject_hint") or "ChatGPT account"} · {r["client_id"][-8:]}':r["client_id"] for r in current}
+                        state["choices"].clear();state["choices"].update(mapping)
+                        if state["box"].winfo_exists():state["box"]["values"]=list(mapping)
+                        selected=next((label for label,cid in mapping.items() if cid==account["client_id"]),"")
+                        if state["choice"].get() is not None:state["choice"].set(selected)
+                        if status.winfo_exists():status.set("已连接 ChatGPT："+selected+"。套餐授权与使用额度由 ChatGPT 账号管理。")
+                    continue
                 self.busy=False;self.cancel_event=None;self.cancel_button.state(["disabled"])
                 for b in self.work_buttons:b.state(["!disabled"])
                 active=self.running_kind;self.running_kind=None
@@ -1206,7 +1246,7 @@ class Workbench:
         except queue.Empty:pass
         self.root.after(100,self.poll)
     def close(self):
-        if self.ai_review_busy:messagebox.showinfo("ChatGPT 复核中","请等待当前复核结束后再关闭，以免中断请求。",parent=self.root);return
+        if self.ai_review_busy or self.siwc_login_busy:messagebox.showinfo("ChatGPT 操作中","请等待当前登录或复核操作结束后再关闭，以免中断请求。",parent=self.root);return
         if self.busy:messagebox.showinfo("分析中","请待当前本地任务结束后关闭。",parent=self.root);return
         if self.result_dir and self._result_is_temporary(self.result_dir) and not self.result_exported and (Path(self.result_dir)/"results.xlsx").is_file():
             if not messagebox.askyesno("尚未导出的分析结果","本次分析结果仍保存在临时目录，关闭后会清除。要先导出结果再关闭吗？\n\n选择“是”打开导出位置；选择“否”关闭并清除临时结果。",parent=self.root):

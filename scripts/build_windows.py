@@ -45,9 +45,10 @@ def main():
                "--icon", ROOT / "app.ico", "--distpath", output,
                "--workpath", ROOT / "build" / stamp,
                "--specpath", ROOT / "build", "--collect-submodules", "skimage",
+               "--collect-submodules", "keyring.backends", "--collect-submodules", "jwt",
                "--add-data", str(ROOT / "src/bioimage_quant") + ";bioimage_quant"]
     for name in ("numpy", "scipy", "Pillow", "tifffile", "scikit-image",
-                 "opencv-python-headless", "openpyxl"):
+                 "opencv-python-headless", "openpyxl", "PyJWT", "keyring"):
         command.extend(["--copy-metadata", name])
     for name, path in tk_dlls.items():
         command.extend(["--add-binary", f"{path};."])

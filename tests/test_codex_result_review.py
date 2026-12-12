@@ -1,6 +1,4 @@
 import json
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -23,23 +21,21 @@ def _answer():
     }
 
 
-def test_result_review_uses_chatgpt_login_and_sanitized_payload(tmp_path, monkeypatch):
+def test_result_review_uses_sign_in_with_chatgpt_and_sanitized_payload(tmp_path, monkeypatch):
     preview = tmp_path / "overlay.png"
     Image.new("RGB", (32, 24), (20, 40, 60)).save(preview)
     seen = {}
-    monkeypatch.setattr(codex_result_review.codex_bridge, "status", lambda: "chatgpt")
-    monkeypatch.setattr(codex_result_review.codex_bridge, "executable", lambda: "codex.exe")
+    monkeypatch.setattr(codex_result_review.siwc_chatgpt, "active_account", lambda: {"client_id": "connected"})
 
-    def fake_run(args, **kwargs):
-        seen["prompt"] = kwargs["input"]
-        seen["images"] = [args[i + 1] for i, value in enumerate(args[:-1]) if value == "--image"]
-        assert len(seen["images"]) == 1
+    def fake_request(prompt, images, timeout):
+        seen["prompt"] = prompt
+        seen["images"] = images
+        assert len(images) == 1 and images[0].startswith(b"\x89PNG")
         assert "private-group" not in seen["prompt"]
         assert "private-file-path" not in seen["prompt"]
-        Path(args[args.index("--output-last-message") + 1]).write_text(json.dumps(_answer()), encoding="utf-8")
-        return SimpleNamespace(returncode=0)
+        return json.dumps(_answer())
 
-    monkeypatch.setattr(codex_result_review.subprocess, "run", fake_run)
+    monkeypatch.setattr(codex_result_review.siwc_chatgpt, "request_review", fake_request)
     result = codex_result_review.review("nc_auto", [{
         "metrics": {"cell_count": 20, "valid_nc_ratio_count": 12},
         "warnings": ["Inspect boundaries."],
@@ -50,6 +46,12 @@ def test_result_review_uses_chatgpt_login_and_sanitized_payload(tmp_path, monkey
     assert result["findings"][0]["severity"] == "warning"
     assert '"cell_count":20' in seen["prompt"]
     assert "private-group" not in seen["prompt"]
+
+
+def test_result_review_requires_connected_chatgpt_account(tmp_path, monkeypatch):
+    monkeypatch.setattr(codex_result_review.siwc_chatgpt, "active_account", lambda: None)
+    with pytest.raises(ValueError, match="ChatGPT"):
+        codex_result_review.review("if", [{"metrics": {}, "warnings": [], "overlay": tmp_path / "unused.png"}], consent=True)
 
 
 def test_result_review_requires_consent(tmp_path):
