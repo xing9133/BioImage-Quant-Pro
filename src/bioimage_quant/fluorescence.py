@@ -75,7 +75,7 @@ def colocalization(a,b,threshold_a,threshold_b,background_a=0.,background_b=0.,r
         result.warnings.append("Cell profiles are supplied by user; boundary-touching profiles excluded from complete-profile means. Signal within a 2D profile does not establish intracellular localization.")
     return result
 
-def nuclear_cytoplasmic(signal,nuclei,cell_labels,background=0.,roi=None,exclude=None):
+def nuclear_cytoplasmic(signal,nuclei,cell_labels,background=0.,roi=None,exclude=None,min_cytoplasmic_area=0):
     signal=_plane(signal);bg=_background(background,signal)
     region,roi=_region(signal.shape,roi,exclude)
     # Explicit registered whole-cell and nuclear label masks, matching IDs required.
@@ -83,14 +83,16 @@ def nuclear_cytoplasmic(signal,nuclei,cell_labels,background=0.,roi=None,exclude
         if arr.shape!=signal.shape or arr.dtype.kind not in "iu" or np.any(arr<0) or np.any((arr>0)&~region):raise ValueError("Invalid compartment labels")
     ids=np.unique(cell_labels[cell_labels>0]);nids=np.unique(nuclei[nuclei>0])
     if not np.array_equal(ids,nids) or np.any((nuclei>0)&(nuclei!=cell_labels)):raise ValueError("Each nucleus must belong to a whole-cell label of the same ID")
+    if type(min_cytoplasmic_area) is not int or min_cytoplasmic_area<0:raise ValueError("Minimum cytoplasmic area must be a nonnegative integer")
     rows=[];cyto=np.where(nuclei==0,cell_labels,0)
     for i in ids:
         n=intensity(signal,nuclei==i,bg);c=intensity(signal,cyto==i,bg)
         nm,cm=n["mfi_background_corrected"],c["mfi_background_corrected"]
-        ratio=nm/cm if nm is not None and cm is not None and nm>=0 and cm>0 else None
-        rows.append({"label":int(i),"nuclear_area_px2":n["area_px2"],"cytoplasmic_area_px2":c["area_px2"],"nuclear_mfi_corrected":nm,"cytoplasmic_mfi_corrected":cm,"nuclear_ctcf":n["ctcf"],"cytoplasmic_ctcf":c["ctcf"],"nc_ratio":ratio})
+        enough_cytoplasm=c["area_px2"]>=min_cytoplasmic_area
+        ratio=nm/cm if enough_cytoplasm and nm is not None and cm is not None and nm>=0 and cm>0 else None
+        rows.append({"label":int(i),"nuclear_area_px2":n["area_px2"],"cytoplasmic_area_px2":c["area_px2"],"nuclear_mfi_corrected":nm,"cytoplasmic_mfi_corrected":cm,"nuclear_ctcf":n["ctcf"],"cytoplasmic_ctcf":c["ctcf"],"nc_ratio":ratio,"cytoplasm_area_eligible":bool(enough_cytoplasm)})
     valid=[r["nc_ratio"] for r in rows if r["nc_ratio"] is not None]
-    return AssayOutput(nuclei.astype(np.int32),rows,{"cell_count":len(rows),"valid_nc_ratio_count":len(valid),"mean_nc_ratio":float(np.mean(valid)) if valid else None},{"background_raw":bg,"roi":list(roi),"compartment_source":"explicit aligned same-ID labels"},["No inferred cytoplasm from nuclear dilation. Requires independently validated whole-cell and nuclear masks; nonpositive cytoplasmic MFI gives undefined ratio."],{"roi":region,"cytoplasmic_labels":cyto.astype(np.int32),"whole_cell_labels":cell_labels.astype(np.int32)})
+    return AssayOutput(nuclei.astype(np.int32),rows,{"cell_count":len(rows),"valid_nc_ratio_count":len(valid),"mean_nc_ratio":float(np.mean(valid)) if valid else None,"excluded_small_cytoplasm_count":sum(not r["cytoplasm_area_eligible"] for r in rows)},{"background_raw":bg,"min_cytoplasmic_area_px2":min_cytoplasmic_area,"roi":list(roi),"compartment_source":"explicit aligned same-ID labels"},["No inferred cytoplasm from nuclear dilation. Requires independently validated whole-cell and nuclear masks; nonpositive cytoplasmic MFI or insufficient cytoplasmic area gives undefined ratio."],{"roi":region,"cytoplasmic_labels":cyto.astype(np.int32),"whole_cell_labels":cell_labels.astype(np.int32)})
 
 
 def multichannel_if(dapi,channels,marker_settings,nuclear_threshold,min_area=20,seed_distance=8,watershed=True,roi=None,exclude=None,pixel_size_um=None,corrected_labels=None,nuclear_mode="fixed",nuclear_otsu_factor=.8):
@@ -138,25 +140,80 @@ def multichannel_if(dapi,channels,marker_settings,nuclear_threshold,min_area=20,
     return AssayOutput(labels,objects,m,{"markers":effective,**nuc_info,"parameters":p.__dict__,"roi":list(roi)},["Shared nuclear masks only; extranuclear and whole-cell marker positivity require whole-cell masks.","Pairwise nuclear co-positivity is not pixel colocalization or molecular interaction.","No automatic registration or background estimation. Verify acquisition and controls."],{"roi":region})
 
 
-def whole_cell_candidates(dapi,cell_marker,nuclear_threshold,cell_threshold,min_area=20,seed_distance=8,roi=None,exclude=None):
-    """Marker-constrained seeded watershed; no fixed nuclear dilation."""
+def whole_cell_candidates(dapi,cell_marker,nuclear_threshold,cell_threshold,min_area=500,seed_distance=23,roi=None,exclude=None,nuclear_smoothing_sigma=3.,marker_smoothing_sigma=7.,cytoplasm_inner_distance=5.,cytoplasm_outer_distance=35.,border_margin=5):
+    """Smooth native channels, segment nuclei, then assign marker-supported bounded perinuclear cytoplasm."""
     from scipy import ndimage as ndi
+    from skimage.morphology import disk, closing
     from skimage.segmentation import watershed
+    from skimage.feature import peak_local_max
     dapi,cell_marker=_plane(dapi),_plane(cell_marker)
     if dapi.shape!=cell_marker.shape:raise ValueError("Aligned nuclear and cell-marker images required")
     region,roi=_region(dapi.shape,roi,exclude)
     nt=_threshold(nuclear_threshold,dapi);ct=_threshold(cell_threshold,cell_marker)
-    nuclei=separate((dapi>=nt)&region,Parameters(min_area=min_area,seed_distance=seed_distance,watershed=True))
-    fg=((cell_marker>=ct)|(nuclei>0))&region
-    distance=ndi.distance_transform_edt(np.pad(fg,1))[1:-1,1:-1]
-    cells=watershed(-distance,nuclei,mask=fg,connectivity=1).astype(np.int32)
-    # Preserve matching IDs. Unseeded foreground remains unassigned.
-    return nuclei,cells,{"nuclear_threshold_raw":nt,"cell_threshold_raw":ct,"min_area":min_area,"seed_distance":seed_distance,"roi":list(roi),"unassigned_marker_pixels":int(((cell_marker>=ct)&region&(cells==0)).sum())}
+    if any(not math.isfinite(v) or v<0 or v>20 for v in (nuclear_smoothing_sigma,marker_smoothing_sigma)):raise ValueError("Smoothing sigma must be between 0 and 20 px")
+    if type(min_area) is not int or min_area<1:raise ValueError("Minimum nuclear area must be a positive integer")
+    if type(seed_distance) is not int or seed_distance<1:raise ValueError("Seed distance must be a positive integer")
+    if type(border_margin) is not int or border_margin<0:raise ValueError("Border margin must be a nonnegative integer")
+    if not math.isfinite(cytoplasm_inner_distance) or not math.isfinite(cytoplasm_outer_distance) or cytoplasm_inner_distance<0 or cytoplasm_outer_distance<=cytoplasm_inner_distance:raise ValueError("Cytoplasm distances must satisfy 0 <= inner < outer")
+    smooth_n=ndi.gaussian_filter(dapi.astype(np.float32),nuclear_smoothing_sigma) if nuclear_smoothing_sigma else dapi.astype(np.float32)
+    nuc_fg=(smooth_n>=nt)&region
+    nuc_fg=closing(nuc_fg,footprint=disk(2))&region
+    nuc_fg=ndi.binary_fill_holes(nuc_fg)&region
+    components,ncomp=ndi.label(nuc_fg,np.ones((3,3),bool))
+    sizes=np.bincount(components.ravel(),minlength=ncomp+1)
+    nuc_fg=(components>0)&(sizes[components]>=min_area)&region
+    components,ncomp=ndi.label(nuc_fg,np.ones((3,3),bool))
+    if ncomp:
+        dist=ndi.distance_transform_edt(np.pad(components>0,1))[1:-1,1:-1]
+        coords=peak_local_max(dist,min_distance=seed_distance,threshold_abs=12,labels=components,exclude_border=False)
+        seeds=np.zeros(dapi.shape,np.int32)
+        next_id=1
+        for y,x in coords:
+            seeds[y,x]=next_id;next_id+=1
+        seeded_components=set(components[seeds>0].tolist())
+        for comp_id in range(1,ncomp+1):
+            if comp_id not in seeded_components:
+                local=np.where(components==comp_id,dist,-1)
+                y,x=np.unravel_index(np.argmax(local),local.shape);seeds[y,x]=next_id;next_id+=1
+        nuclei=watershed(-dist,seeds,mask=components>0,connectivity=np.ones((3,3),bool)).astype(np.int32)
+    else:nuclei=np.zeros(dapi.shape,np.int32)
+    # Partial nuclei at the image/ROI edge are not complete profiles and bias ratio means.
+    x0,y0,x1,y1=roi
+    excluded_border=0;excluded_small=0
+    counts=np.bincount(nuclei.ravel(),minlength=int(nuclei.max())+1)
+    for label_id,sl in enumerate(ndi.find_objects(nuclei),1):
+        if sl is None:continue
+        if counts[label_id]<min_area:
+            nuclei[nuclei==label_id]=0;excluded_small+=1;continue
+        # Reject partial nuclear profiles by their bounding box, matching the image/ROI-edge QC rule.
+        if min(sl[0].start-y0,sl[1].start-x0,y1-sl[0].stop,x1-sl[1].stop)<border_margin:
+            nuclei[nuclei==label_id]=0;excluded_border+=1
+    ids=np.unique(nuclei);ids=ids[ids>0]
+    if len(ids):
+        remap=np.zeros(int(ids[-1])+1,np.int32);remap[ids]=np.arange(1,len(ids)+1);nuclei=remap[nuclei]
+    smooth_marker=ndi.gaussian_filter(cell_marker.astype(np.float32),marker_smoothing_sigma) if marker_smoothing_sigma else cell_marker.astype(np.float32)
+    marker_support=(smooth_marker>=ct)&region
+    # Assign only marker-supported pixels in a calibrated-width annulus to the nearest nucleus.
+    distance,indices=ndi.distance_transform_edt(nuclei==0,return_indices=True)
+    nearest=nuclei[tuple(indices)]
+    shell=(distance>=cytoplasm_inner_distance)&(distance<=cytoplasm_outer_distance)&marker_support&(nearest>0)&region
+    cells=nuclei.copy()
+    cells[shell]=nearest[shell]
+    return nuclei,cells,{"nuclear_threshold_raw":nt,"cell_threshold_raw":ct,"min_area":min_area,"seed_distance":seed_distance,"nuclear_smoothing_sigma":float(nuclear_smoothing_sigma),"marker_smoothing_sigma":float(marker_smoothing_sigma),"cytoplasm_inner_distance_px":float(cytoplasm_inner_distance),"cytoplasm_outer_distance_px":float(cytoplasm_outer_distance),"border_margin_px":border_margin,"roi":list(roi),"nuclear_component_count":int(ncomp),"excluded_small_nuclei":excluded_small,"excluded_border_nuclei":excluded_border,"marker_support_fraction":float(marker_support.sum()/max(1,region.sum())),"unassigned_marker_pixels":int((marker_support&(cells==0)).sum())}
 
-def nc_auto(signal,dapi,cell_marker,nuclear_threshold,cell_threshold,background=0.,min_area=20,seed_distance=8,roi=None,exclude=None):
-    nuclei,cells,info=whole_cell_candidates(dapi,cell_marker,nuclear_threshold,cell_threshold,min_area,seed_distance,roi,exclude)
-    r=nuclear_cytoplasmic(signal,nuclei,cells,background,roi,exclude)
+def nc_auto(signal,dapi,cell_marker,nuclear_threshold=25,cell_threshold=8,background=0.,min_area=500,seed_distance=23,roi=None,exclude=None,nuclear_smoothing_sigma=3.,marker_smoothing_sigma=7.,cytoplasm_inner_distance=5.,cytoplasm_outer_distance=35.,border_margin=5,min_cytoplasmic_area=200):
+    from scipy import ndimage as ndi
+    nuclei,cells,info=whole_cell_candidates(dapi,cell_marker,nuclear_threshold,cell_threshold,min_area,seed_distance,roi,exclude,nuclear_smoothing_sigma,marker_smoothing_sigma,cytoplasm_inner_distance,cytoplasm_outer_distance,border_margin)
+    r=nuclear_cytoplasmic(signal,nuclei,cells,background,roi,exclude,min_cytoplasmic_area)
+    r.metrics.pop("cell_count",None)  # candidates are not verified whole cells
+    r.metrics["candidate_nucleus_count"]=int(nuclei.max())
     r.effective.update(info)
-    r.effective["compartment_source"]="marker-constrained seeded watershed candidates"
-    r.warnings=["Candidate cell boundaries require a suitable contiguous cell-body marker and visual validation. Thin processes, disconnected and multinucleated cells may fail; do not use for membrane-only rings without validation."]+r.warnings[1:]
+    r.effective["compartment_source"]="smoothed marker-supported bounded perinuclear candidates"
+    r.extra["candidate_cells"]=cells.astype(np.int32)
+    r.extra["nuclear_foreground"]=(nuclei>0)
+    marker_plane=_plane(cell_marker)
+    smooth_marker=ndi.gaussian_filter(marker_plane.astype(np.float32),marker_smoothing_sigma) if marker_smoothing_sigma else marker_plane
+    r.extra["marker_support"]=(smooth_marker>=cell_threshold)
+    r.warnings=["N/C uses marker-supported perinuclear candidate regions bounded by the configured distances; these are not observed complete cell boundaries. Review compartment overlays and validate representative cells before interpreting group differences."]+r.warnings[1:]
+    if r.metrics["valid_nc_ratio_count"]<5:r.warnings.append("Fewer than five objects met the minimum cytoplasmic-area and positive-intensity requirements; field-level mean N/C is unstable or unavailable.")
     return r

@@ -44,12 +44,16 @@ def test_lipid_and_cells():
 def test_cell_marker_and_display():
     d=np.zeros((20,20),np.uint16);d[3:6,3:6]=1000;d[13:16,13:16]=1000
     c=np.zeros_like(d);c[1:9,1:9]=500;c[11:19,11:19]=500
-    n,cell,info=whole_cell_candidates(d,c,500,200,min_area=4)
+    n,cell,info=whole_cell_candidates(d,c,500,200,min_area=4,seed_distance=2,nuclear_smoothing_sigma=0,marker_smoothing_sigma=0,cytoplasm_inner_distance=0,cytoplasm_outer_distance=10,border_margin=0)
     assert n.max()==2 and cell.max()==2
     assert np.all(cell[n>0]==n[n>0])
     signal=np.full_like(d,20);signal[n>0]=40
-    r=nc_auto(signal,d,c,500,200,min_area=4)
+    r=nc_auto(signal,d,c,500,200,min_area=4,seed_distance=2,nuclear_smoothing_sigma=0,marker_smoothing_sigma=0,cytoplasm_inner_distance=0,cytoplasm_outer_distance=10,border_margin=0,min_cytoplasmic_area=0)
     assert r.metrics["mean_nc_ratio"]==2
+    rejected=nc_auto(signal,d,c,500,200,min_area=4,seed_distance=2,nuclear_smoothing_sigma=0,marker_smoothing_sigma=0,cytoplasm_inner_distance=0,cytoplasm_outer_distance=10,border_margin=0,min_cytoplasmic_area=100)
+    assert rejected.metrics["candidate_nucleus_count"]==2
+    assert rejected.metrics["valid_nc_ratio_count"]==0
+    assert rejected.metrics["excluded_small_cytoplasm_count"]==2
     a=d.copy();assert composite([d,c]).shape==(20,20,3);assert np.array_equal(a,d)
 
 def test_bodipy_review(tmp_path):

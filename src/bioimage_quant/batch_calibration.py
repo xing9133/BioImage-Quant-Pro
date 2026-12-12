@@ -26,6 +26,8 @@ def header_shape(path,channel,rgb=False):
             s=t.series[0]
             if s.axes=="YX" and channel is None:return tuple(s.shape)
             if s.axes=="CYX" and type(channel) is int and 0<=channel<s.shape[0]:return tuple(s.shape[1:])
+            if s.axes=="YXS" and s.shape[-1] in (3,4) and type(channel) is int and 0<=channel<min(3,s.shape[-1]):
+                return tuple(s.shape[:2])
             raise ValueError("Require YX or explicit CYX channel")
     if channel is not None:raise ValueError("Unexpected channel index")
     with Image.open(p) as im:

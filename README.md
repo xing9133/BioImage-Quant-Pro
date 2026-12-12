@@ -5,6 +5,8 @@
 CPU-first, offline-first, no CUDA/PyTorch/model download required. Windows Python 3.11/3.12 with Tcl/Tk (standard python.org installer). Linux needs system tkinter, e.g. python3-tk.
 
 ## Start
+Windows 便携版：双击根目录 `start.bat` 启动最近一次打包版本。重新打包请双击 `build_windows.bat`（首次需联网和 Python 3.11+）；生成的 EXE 文件夹、ZIP 和 SHA256 校验值位于 `dist/<时间戳>/`。ZIP 完整解压后运行包内 `start.bat`，无需安装 Python。详情见 [便携版使用说明](packaging/使用说明.txt)。
+
 ```sh
 python -m pip install -e ".[test]"
 python -m pytest -q
@@ -18,6 +20,7 @@ bioimage-quant input.png --output results/run01 --threshold 0.15 --min-area 20
 ## GUI workflow
 1. Add one set of fields belonging to the same independent biological replicate; repeat for each replicate. Assign globally unique replicate IDs. Project JSON stores local paths and metadata, not images or review sessions.
 2. Select image, set threshold/minimum area and optional isotropic μm/px; preview. Use raw, lossless single-frame RGB Transwell images only.
+   Transwell defaults to purple-mask constrained green-channel LoG nuclear-center candidates; stained area is exported as an auxiliary metric. Select `regions` to use connected-area counting. LoG settings are calibrated to a 2048×1536 reference field and require visual/manual validation on each acquisition setup.
 3. Drag a rectangle ROI; drag to paint/erase foreground or delete a connected region; undo up to 10 edits. Erase to separate touching regions; paint to connect them. With Watershed enabled, instance labels are retained; deleting an object removes its own label. Erase can split labels; added foreground islands receive separate labels. Zoom/pan pending.
 4. Confirm review and export current bundle. Exports preserve before/after labels, ROI, overlay, measurements, hashes and edit log. Export before changing image/ROI/parameters. Saved bundles can be reopened with source, mask, file and audit verification; undo history begins afresh after reopening. A preset stores actual parameters; does not validate them.
 5. Batch analysis snapshots a single parameter set, uses full-frame ROI for every field, and explicitly does not reuse current manual correction. It marks results unreviewed. Sequential CPU processing exports per-field bundles, failures, audit JSON and Excel with field and biological-replicate means. Incomplete replicate means are blank. To consolidate manually reviewed results, store one confirmed result directory per field under a common parent folder and use 汇总复核. Only verified matching project fields and the same parameters are accepted; duplicates/unconfirmed entries are rejected. Missing reviewed fields are listed; incomplete means remain blank.

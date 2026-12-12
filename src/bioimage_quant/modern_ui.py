@@ -26,10 +26,14 @@ NAMES={key:label for _,items in CATEGORIES for key,label in items}
 RGB={"masson","sirius_red","nissl","ttc","sa_beta_gal","transwell","colony","ihc","ihc_hscore","oil_red_o"}
 NO_REVIEW={"puncta_pair","live_dead","probe_intensity","ratio_image","coloc","nc","nc_auto","ihc_hscore"}
 TITLES={"soma_mode":"胞体识别模式","median_radius":"中值去噪半径 (px)","opening_radius":"开运算半径 (px)","closing_radius":"闭运算半径 (px)","hole_area":"小孔面积阈值 (px²)","max_distance_px":"配对最大中心距离 (px)","live_threshold":"活细胞探针阈值","dead_threshold":"死细胞探针阈值","cell_positive_fraction":"细胞内蓝染阳性比例","section_interval_mm":"切片代表间隔 (mm)","pale_red_excess_max":"苍白区红色差上限","min_brightness":"苍白区亮度下限","red_threshold":"红通道阈值","green_threshold":"绿通道阈值","min_overlap_fraction":"双阳性最小重叠比例","probe":"探针比值类型","background_numerator":"分子通道背景","background_denominator":"分母通道背景","saturation_limit":"饱和像素比例上限","nuclear_mode":"核分割模式","nuclear_otsu_factor":"核 Otsu 倍率","threshold":"阈值","min_area":"最小面积 (px²)","watershed":"分离粘连对象","seed_distance":"种子间距 (px)","pixel_size_um":"像素尺寸 (μm/px)","max_area":"最大面积 (px²)","min_circularity":"最小圆形度","max_circularity":"最大圆形度","engine":"分割算法","positive_threshold":"阳性阈值","nuclear_threshold":"核阈值","background":"背景强度","positive_fraction":"核内阳性像素比例","threshold_a":"A 通道阈值","threshold_b":"B 通道阈值","background_a":"A 背景","background_b":"B 背景","dab_threshold":"DAB OD 阈值","tissue_od_threshold":"组织 OD 阈值","soma_radius":"胞体厚度半径","sholl_step_px":"Sholl 半径间隔 (px)","sholl_max_px":"Sholl 最大半径 (px)","ring_width_px":"环带宽度 (px)","ring_count":"环带数","min_plaque_area":"最小斑块面积","window":"纹理窗口","closing":"闭运算次数","mode":"划痕算法","factor":"自适应阈值系数","orientation":"划痕方向","soma_x":"胞体中心 X","soma_y":"胞体中心 Y","plated_cells":"接种细胞数","thresholds":"H-score 分级阈值","cell_threshold":"细胞体阈值"}
-ENUMS={"soma_mode":["fixed","distance_peaks","adaptive_peaks"],"probe":["jc1","c11_bodipy","mitokeima","custom"],"nuclear_mode":["fixed","otsu"],"orientation":["vertical","horizontal"],"engine":["purple","otsu","local","hsv","lab"],"mode":["fixed","multiscale","gradient","entropy","robust_texture"]}
+ENUMS={"soma_mode":["fixed","distance_peaks","adaptive_peaks"],"probe":["jc1","c11_bodipy","mitokeima","custom"],"nuclear_mode":["fixed","otsu"],"orientation":["vertical","horizontal"],"engine":["purple","otsu","local","hsv","lab"],"mode":["fixed","multiscale","gradient","entropy","robust_texture"],"count_method":["nuclei_log","regions"]}
 PARAM_HELP={"soma_mode":"fixed 原算法；distance_peaks 距离峰；adaptive_peaks 有效ROI自适应阈值与距离峰。候选模式尚需验证。","median_radius":"0关闭；仅用于分割，不修改原图。","opening_radius":"0关闭；可能去除细小目标，需验证。","closing_radius":"0关闭；可能连接邻近细胞，需验证。","hole_area":"0关闭；填充小于阈值的背景孔洞。","max_distance_px":"两通道斑点中心的距离上限；按成像分辨率校准，不等同突触连接。","live_threshold":"主图为活探针，signal为死探针；需独立完整细胞标签。","cell_positive_fraction":"有独立细胞标签时，按细胞内蓝染面积比例分类。","section_interval_mm":"仅对完整切片序列、已校准像素、每片一面、固定代表间隔计算TTC体积。","min_overlap_fraction":"红斑点内绿色阳性面积比例；中间重叠标记不确定。","probe":"jc1 红/绿；c11_bodipy 绿/红；mitokeima 酸性/中性激发。主图=分子，signal=分母；需核对文件。","background_numerator":"主图（分子）的原始背景。","background_denominator":"signal（分母）的原始背景。","saturation_limit":"0–1，超过上限比值留空；不能替代曝光线性验证。","nuclear_mode":"fixed固定核阈值；otsu在有效ROI自动计算核阈值。标志物阳性阈值仍固定。","nuclear_otsu_factor":"Otsu倍率0.1–2；BBBC039参考配置0.8、种子间距14，其他实验需校准。","threshold":"原始强度阈值；紫色分割使用0–1的颜色分数，划痕使用纹理阈值。","min_area":"过滤小对象；应按倍率和真实对象大小校准。","pixel_size_um":"未标定可留空；此时面积和长度只以像素为单位。","positive_threshold":"原始像素值，使用阴性对照确定。","background":"原始背景平均强度；不使用显示增强后的数值。","watershed":"尝试分开粘连对象，须人工检查。","seed_distance":"种子间距越大，通常分离对象越少。","positive_fraction":"0–1；单个核内达到阳性阈值的像素比例。","soma_x":"可留空；Sholl分析需要同时提供胞体X和Y。","thresholds":"三个递增OD阈值，用英文逗号分隔。","mode":"固定阈值或自适应多尺度、梯度、局部熵。","factor":"自适应阈值倍率；使用校准集确定。"}
 TITLES.update(threshold_mode="脂滴分割模式",red_mode="红通道分割模式",green_mode="绿通道分割模式",background_window="局部背景窗口 (px)",contrast_floor="最低局部对比度",red_contrast_floor="红通道最低局部对比度",green_contrast_floor="绿通道最低局部对比度",noise_sigma="MAD 噪声倍率",positive_cell_min_droplets="阳性细胞最少脂滴数",red_background="红通道原始背景",green_background="绿通道原始背景")
 ENUMS.update({k:["fixed","local_contrast"] for k in ("threshold_mode","red_mode","green_mode")})
+TITLES.update(count_method="迁移细胞计数方法",purple_threshold="紫色差分阈值",log_threshold="LoG 核中心检测阈值",center_intensity_max="核中心绿色强度上限",local_contrast_min="核中心局部对比度下限")
+TITLES.update(nuclear_smoothing_sigma="DAPI 平滑系数 (px)",marker_smoothing_sigma="胞体标记平滑系数 (px)",cytoplasm_inner_distance="胞质内侧距离 (px)",cytoplasm_outer_distance="胞质外侧距离 (px)",border_margin="边缘核排除距离 (px)",min_cytoplasmic_area="最小胞质面积 (px²)")
+PARAM_HELP.update(nuclear_smoothing_sigma="先对DAPI平滑再分核；按核大小和原始图像校准，0关闭。",marker_smoothing_sigma="先平滑鬼笔环肽/胞体标记，降低散点和断裂影响；0关闭。",cytoplasm_inner_distance="核边缘向外跳过的像素数，避开核周过渡区。",cytoplasm_outer_distance="核边缘向外的最大候选距离；该区域仍需标记通道支持。",border_margin="排除中心距图像或ROI边缘小于该值的部分核，避免不完整轮廓进入统计。",min_cytoplasmic_area="低于该面积的核不计算核质比；用于排除几像素的假胞质。")
+PARAM_HELP.update(count_method="nuclei_log 按暗核中心计数；regions 按染色区域分割计数。",purple_threshold="RGB 紫色差分阈值，默认 20；请检查染色变化。",log_threshold="LoG 空间响应阈值；值越高，检出的候选核越少。",center_intensity_max="核中心绿色平均强度上限，8-bit 单位。",local_contrast_min="核周围必须比核中心更亮；值越高筛选越严格。")
 PARAM_HELP.update({k:"fixed 保留固定阈值；local_contrast 使用局部背景校正和原始强度下限。" for k in ("threshold_mode","red_mode","green_mode")})
 PARAM_HELP.update(background_window="奇数3–101；窗口应大于待识别斑点，依据校准图确定。",noise_sigma="稳健残差噪声倍率0–10；越大越严格。",positive_cell_min_droplets="需独立完整细胞标签；按指定最少脂滴数计算候选阳性率。")
 PARAM_HELP.update({k:"原始8/16-bit强度单位；需使用校准图设定，非通用阈值。" for k in ("contrast_floor","red_contrast_floor","green_contrast_floor","red_background","green_background")})
@@ -96,24 +100,37 @@ class Workbench:
         root.title("BioImage Quant Pro | 科研图像定量工作站")
         root.geometry(f"{min(1440,root.winfo_screenwidth()-60)}x{min(880,root.winfo_screenheight()-100)}");root.minsize(960,600)
         self.assay="transwell";self.cases=[];self.fields={};self.settings=defaults(self.assay)
-        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.click_origin=None;self.click_moved=False;self.object_cache=None;self.object_hit=None;self.object_window=None;self.display_folder=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None
+        self.events=queue.Queue();self.busy=False;self.result_dir=None;self.preview_dir=None;self.photo=None;self.preview_image=None;self.output_map={};self.work_buttons=[];self.zoom=1.;self.pan=[0.,0.];self.drag=None;self.click_origin=None;self.click_moved=False;self.object_cache=None;self.object_hit=None;self.object_window=None;self.display_folder=None;self.preview_index=None;self.preview_signature=None;self.summary_text=None;self.ai_review_busy=False;self.ai_review_window=None;self.last_ai_review_doc=None
         self.tmp=tempfile.TemporaryDirectory(prefix="bioimage-preview-")
+        self.result_preview_mode=False;self.result_exported=False
         from .display_cache import DisplayCache
         self.display_cache=DisplayCache();self.cancel_event=None
         self.auto_preview=tk.BooleanVar(value=False);self.preview_timer=None;self.running_kind=None;self.running_preview_signature=None;self.last_preview_attempt=None;self.last_preview_output=None;self.auto_delay_ms=500;self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False;self.primary_max=255.
         self.parameter_lock=None;self.calibration_output=None;self.recommendation=None;self.show_advanced=tk.BooleanVar(value=False)
         self.status=tk.StringVar(value="就绪 · 本地 CPU · 原始图片不修改")
         self.progress=tk.DoubleVar(value=0)
-        root.grid_columnconfigure(1,weight=1);root.grid_rowconfigure(0,weight=1)
-        nav=tk.Frame(root,bg=NAV,width=226);nav.grid(row=0,column=0,sticky="ns");nav.grid_propagate(False)
+        root.grid_columnconfigure(0,weight=1);root.grid_rowconfigure(0,weight=1)
+        self.main_split=ttk.Panedwindow(root,orient="horizontal")
+        self.main_split.grid(row=0,column=0,sticky="nsew")
+        nav=tk.Frame(self.main_split,bg=NAV,width=240);nav.grid_propagate(False)
         tk.Label(nav,text="BIOIMAGE",bg=NAV,fg="#70d2d4",font=("Arial",12,"bold"),anchor="w").pack(fill="x",padx=18,pady=(22,1))
         tk.Label(nav,text="Quant Pro",bg=NAV,fg="white",font=("Arial",21,"bold"),anchor="w").pack(fill="x",padx=18)
         tk.Label(nav,text="科研图像定量工作站",bg=NAV,fg="#c4d4e4",anchor="w").pack(fill="x",padx=18,pady=(3,16))
         navscroll=ttk.Scrollbar(nav,orient="vertical");navscroll.pack(side="right",fill="y")
-        navcanvas=tk.Canvas(nav,bg=NAV,highlightthickness=0,width=210,yscrollcommand=navscroll.set);navcanvas.pack(fill="both",expand=True)
+        navcanvas=tk.Canvas(nav,bg=NAV,highlightthickness=0,yscrollcommand=navscroll.set);navcanvas.pack(fill="both",expand=True)
         navscroll.configure(command=navcanvas.yview)
-        menu=tk.Frame(navcanvas,bg=NAV);nid=navcanvas.create_window((0,0),window=menu,anchor="nw",width=208)
+        menu=tk.Frame(navcanvas,bg=NAV);nid=navcanvas.create_window((0,0),window=menu,anchor="nw")
         menu.bind("<Configure>",lambda e:navcanvas.configure(scrollregion=navcanvas.bbox("all")))
+        def resize_navigation(event):
+            width=max(160,event.width)
+            navcanvas.itemconfigure(nid,width=width)
+            wrap=max(115,width-52)
+            for button in self.nav_buttons.values():
+                button.configure(wraplength=wrap)
+            for button in menu.winfo_children():
+                if isinstance(button,tk.Button):
+                    button.configure(wraplength=max(115,width-38))
+        navcanvas.bind("<Configure>",resize_navigation)
         navcanvas.bind("<Enter>",lambda e:navcanvas.bind_all("<MouseWheel>",lambda q:navcanvas.yview_scroll(-int(q.delta/120),"units")))
         navcanvas.bind("<Leave>",lambda e:navcanvas.unbind_all("<MouseWheel>"))
         navcanvas.bind("<Button-4>",lambda e:navcanvas.yview_scroll(-3,"units"));navcanvas.bind("<Button-5>",lambda e:navcanvas.yview_scroll(3,"units"))
@@ -129,13 +146,21 @@ class Workbench:
             heading=tk.Button(menu,text="▾  "+cat,bg=NAV,fg="#a4bbce",activebackground=NAV,activeforeground="white",anchor="w",relief="flat",bd=0,highlightthickness=0,padx=14,pady=8,font=("Microsoft YaHei UI",9,"bold"))
             heading.configure(command=lambda s=section,h=heading,t=cat:toggle(s,h,t));heading.pack(fill="x");section.pack(fill="x");self.nav_sections[cat]=section
             for key,name in items:
-                b=tk.Button(section,text=name,anchor="w",relief="flat",bd=0,highlightthickness=0,padx=16,pady=5,bg=NAV,fg="#e2edf6",activebackground="#25435c",activeforeground="white",command=lambda k=key:self.switch(k))
+                b=tk.Button(section,text=name,anchor="w",wraplength=155,relief="flat",bd=0,highlightthickness=0,padx=16,pady=5,bg=NAV,fg="#e2edf6",activebackground="#25435c",activeforeground="white",command=lambda k=key:self.switch(k))
                 b.pack(fill="x",padx=6);self.nav_buttons[key]=b
         tk.Label(menu,text="蛋白与手工标注",bg=NAV,fg="#8ca6bc",anchor="w").pack(fill="x",padx=16,pady=(12,4))
         for key,name in (("western","Western blot"),("spines","树突棘标注")):
             tk.Button(menu,text=name,bg=NAV,fg="#e2edf6",relief="flat",bd=0,highlightthickness=0,anchor="w",padx=16,pady=5,command=lambda k=key:self.annotation(k)).pack(fill="x",padx=6)
         tk.Label(nav,text=f"CPU · 免费研究预览版\n{__version__}",bg=NAV,fg="#8ca6bc",justify="left",anchor="w").pack(fill="x",padx=18,pady=14)
-        main=ttk.Frame(root,padding=16);main.grid(row=0,column=1,sticky="nsew");main.columnconfigure(0,weight=1);main.rowconfigure(2,weight=1)
+        main=ttk.Frame(self.main_split,padding=16);main.columnconfigure(0,weight=1);main.rowconfigure(2,weight=1)
+        main.configure(width=680)
+        self.main_split.add(nav,weight=0)
+        self.main_split.add(main,weight=1)
+        def place_initial_sash(event=None):
+            if self.main_split.winfo_width()<=0:return
+            self.main_split.sashpos(0,min(240,max(190,self.main_split.winfo_width()-680)))
+            self.main_split.unbind("<Configure>",configure_id)
+        configure_id=self.main_split.bind("<Configure>",place_initial_sash,add="+")
         header=ttk.Frame(main);header.grid(row=0,column=0,sticky="ew")
         self.title=ttk.Label(header,text=NAMES[self.assay],style="Title.TLabel");self.title.pack(side="left")
         ttk.Button(header,text="中文帮助",command=lambda:self.safe(lambda:open_help(self.root))).pack(side="right")
@@ -147,7 +172,7 @@ class Workbench:
         split=ttk.Panedwindow(main,orient="horizontal");split.grid(row=2,column=0,sticky="nsew")
         center=ttk.Frame(split,style="Card.TFrame",padding=10);params=ttk.Frame(split,style="Card.TFrame",padding=10)
         split.add(center,weight=4);split.add(params,weight=2)
-        center.columnconfigure(0,weight=1);center.rowconfigure(1,weight=4);center.rowconfigure(4,weight=2)
+        center.columnconfigure(0,weight=1);center.rowconfigure(1,weight=4);center.rowconfigure(3,weight=2)
         tools=ttk.Frame(center,style="Card.TFrame");tools.grid(row=0,column=0,sticky="ew")
         ttk.Label(tools,text="图像工作区",style="Section.TLabel").pack(side="left")
         self.view=tk.StringVar(value="原图")
@@ -162,15 +187,39 @@ class Workbench:
         self.canvas.bind("<MouseWheel>",lambda e:self.change_zoom(1.25 if e.delta>0 else .8));self.canvas.bind("<Button-4>",lambda e:self.change_zoom(1.25));self.canvas.bind("<Button-5>",lambda e:self.change_zoom(.8))
         self.canvas.bind("<ButtonPress-1>",self.pan_start);self.canvas.bind("<B1-Motion>",self.pan_move);self.canvas.bind("<ButtonRelease-1>",self.pan_end)
         self.caption=ttk.Label(center,text="添加样本后选择一张图片",style="Muted.TLabel");self.caption.grid(row=2,column=0,sticky="ew")
-        actions=ttk.Frame(center,style="Card.TFrame");actions.grid(row=3,column=0,sticky="ew",pady=8)
+        self.center_tabs=ttk.Notebook(center)
+        self.center_tabs.grid(row=3,column=0,sticky="nsew",pady=(5,0))
+        sample_tab=ttk.Frame(self.center_tabs,style="Card.TFrame",padding=4)
+        results_tab=ttk.Frame(self.center_tabs,style="Card.TFrame",padding=4)
+        self.center_tabs.add(sample_tab,text="样本列表")
+        self.center_tabs.add(results_tab,text="分析结果")
+        self.sample_tab=sample_tab;self.results_tab=results_tab
+        sample_tab.columnconfigure(0,weight=1);sample_tab.rowconfigure(1,weight=1)
+        actions=ttk.Frame(sample_tab,style="Card.TFrame");actions.grid(row=0,column=0,sticky="ew",pady=(0,4))
         ttk.Label(actions,text="样本列表",style="Section.TLabel").pack(side="left")
         for label,fn in [("预览分割",self.preview),("人工复核",self.review),("汇总复核",self.consolidate),("移除",self.remove)]:
             self.button(actions,label,fn).pack(side="right",padx=3)
-        self.tree=ttk.Treeview(center,columns=("group","rep","field","file","state"),show="headings",selectmode="browse",height=6)
+        self.tree=ttk.Treeview(sample_tab,columns=("group","rep","field","file","state"),show="headings",selectmode="browse",height=6)
         for k,label,w in [("group","分组",78),("rep","重复ID",80),("field","视野",55),("file","图片",230),("state","状态",80)]:
             self.tree.heading(k,text=label);self.tree.column(k,width=w,stretch=k=="file")
-        self.tree.grid(row=4,column=0,sticky="nsew");
+        self.tree.grid(row=1,column=0,sticky="nsew");
         self.tree.tag_configure("even",background="#f3f7fa");self.tree.bind("<<TreeviewSelect>>",lambda e:self.selected_changed())
+        results_tab.columnconfigure(0,weight=1);results_tab.rowconfigure(2,weight=1)
+        self.analysis_results_summary=tk.StringVar(value="运行单视野预览或批量分析后，在此检查指标与质量提示。")
+        ttk.Label(results_tab,textvariable=self.analysis_results_summary,style="Muted.TLabel",wraplength=900).grid(row=0,column=0,sticky="ew",pady=(1,5))
+        result_actions=ttk.Frame(results_tab,style="Card.TFrame");result_actions.grid(row=1,column=0,sticky="ew",pady=(0,4))
+        self.export_analysis_button=ttk.Button(result_actions,text="导出已核查结果",command=self.export_analysis_results,state="disabled",style="Accent.TButton")
+        self.export_analysis_button.pack(side="left")
+        self.ai_review_button=ttk.Button(result_actions,text="ChatGPT 复核分析结果",command=self.open_ai_result_review,state="disabled")
+        self.ai_review_button.pack(side="left",padx=(6,0))
+        ttk.Label(result_actions,text="预览仅供检查；正式结果在确认后导出完整结果目录。",style="Muted.TLabel").pack(side="left",padx=10)
+        self.analysis_results_tree=ttk.Treeview(results_tab,columns=("group","rep","field","metric","value"),show="headings",selectmode="browse")
+        for k,label,w in (("group","分组",75),("rep","重复ID",85),("field","视野",65),("metric","指标",190),("value","测量值 / 提示",250)):
+            self.analysis_results_tree.heading(k,text=label);self.analysis_results_tree.column(k,width=w,stretch=k in ("metric","value"))
+        self.analysis_results_tree.grid(row=2,column=0,sticky="nsew")
+        results_y=ttk.Scrollbar(results_tab,orient="vertical",command=self.analysis_results_tree.yview);results_y.grid(row=2,column=1,sticky="ns")
+        results_x=ttk.Scrollbar(results_tab,orient="horizontal",command=self.analysis_results_tree.xview);results_x.grid(row=3,column=0,sticky="ew")
+        self.analysis_results_tree.configure(yscrollcommand=results_y.set,xscrollcommand=results_x.set)
         params.columnconfigure(0,weight=1);params.rowconfigure(2,weight=1)
         ttk.Label(params,text="分析参数",style="Section.TLabel").grid(row=0,column=0,sticky="w")
         ttk.Label(params,text="统一参数 · 原始强度单位 · 先用对照校准",style="Muted.TLabel",wraplength=270).grid(row=1,column=0,sticky="ew",pady=(5,8))
@@ -185,6 +234,9 @@ class Workbench:
         self.formcanvas.bind("<Leave>",lambda e:self.formcanvas.unbind_all("<MouseWheel>"))
         preview_controls=ttk.Frame(params,style="Card.TFrame");preview_controls.grid(row=3,column=0,sticky="ew",pady=(6,3))
         self.button(preview_controls,"智能推荐并预览",self.recommend_parameters,True).pack(fill="x",pady=(0,3))
+        self.adaptive_lab_button=self.button(preview_controls,"AI自适应校准实验室",self.adaptive_lab)
+        self.adaptive_lab_button.pack(fill="x",pady=(0,3))
+        ttk.Label(preview_controls,text="当前支持：Transwell、克隆形成",style="Muted.TLabel",wraplength=270).pack(anchor="w",pady=(0,3))
         self.button(preview_controls,"多图联合校准",self.open_calibration).pack(fill="x",pady=(0,3))
         ttk.Checkbutton(preview_controls,text="自动预览（调参后更新）",variable=self.auto_preview,command=self.toggle_auto_preview).pack(anchor="w")
         quick=ttk.Frame(preview_controls);quick.pack(fill="x",pady=(3,0))
@@ -202,7 +254,7 @@ class Workbench:
         self.button(self.extra_tools,"解除参数锁定",self.unlock_parameters).pack(fill="x")
         tools_grid=ttk.Frame(self.extra_tools);tools_grid.pack(fill="x")
         tools_grid.columnconfigure(0,weight=1);tools_grid.columnconfigure(1,weight=1)
-        for idx,(label,fn) in enumerate((("打开结果目录",self.open_output),("结果仪表盘",self.dashboard),("参考掩膜误差分析",self.reference_diagnostics),("AI 算法实验室",self.adaptive_lab),("人工校正反馈入库",self.capture_feedback))):
+        for idx,(label,fn) in enumerate((("打开结果目录",self.open_output),("结果仪表盘",self.dashboard),("参考掩膜误差分析",self.reference_diagnostics),("人工校正反馈入库",self.capture_feedback))):
             self.button(tools_grid,label,fn).grid(row=idx//2,column=idx%2,sticky="ew",padx=1,pady=1)
         foot=ttk.Frame(main);foot.grid(row=3,column=0,sticky="ew",pady=(10,0));foot.columnconfigure(0,weight=1)
         ttk.Label(foot,textvariable=self.status,wraplength=760).grid(row=0,column=0,sticky="w")
@@ -257,7 +309,7 @@ class Workbench:
         for w in self.form.winfo_children():w.destroy()
         self.fields={};self.threshold_slider=None;self.threshold_slider_path=None;self.slider_sync=False
         paths=dict(flatten(self.settings))
-        basic={"threshold","threshold_a","threshold_b","red_threshold","green_threshold","abeta_threshold","iba1_threshold","cd68_threshold","nuclear_threshold","positive_threshold","cell_threshold","live_threshold","dead_threshold","min_area","min_plaque_area","pixel_size_um","watershed","positive_fraction","min_overlap_fraction","engine","mode","soma_mode","threshold_mode","nuclear_mode","probe","background","background_a","background_b"}
+        basic={"threshold","threshold_a","threshold_b","red_threshold","green_threshold","abeta_threshold","iba1_threshold","cd68_threshold","nuclear_threshold","positive_threshold","cell_threshold","live_threshold","dead_threshold","min_area","min_plaque_area","pixel_size_um","watershed","positive_fraction","min_overlap_fraction","engine","mode","soma_mode","threshold_mode","nuclear_mode","probe","background","background_a","background_b","count_method","purple_threshold","log_threshold","center_intensity_max","local_contrast_min"}
         common=ttk.Frame(self.form,style="Card.TFrame");common.pack(fill="x")
         ttk.Checkbutton(self.form,text="高级参数（展开全部）",variable=self.show_advanced,command=self.toggle_advanced).pack(anchor="w",pady=(10,2))
         self.advanced_frame=ttk.Frame(self.form,style="Card.TFrame")
@@ -266,6 +318,9 @@ class Workbench:
             parent=common if path[-1] in basic or path==primary or path[0]=="marker_settings" else self.advanced_frame
             label=TITLES.get(path[-1],path[-1]);prefix=" / ".join(path[:-1])
             if prefix and path[0]!="parameters":label=prefix+" / "+label
+            log_count_mode=self.assay=="transwell" and self.settings.get("count_method")=="nuclei_log"
+            inactive_log_parameter=log_count_mode and path[0]=="parameters" and path[-1] in {"threshold","engine","watershed","seed_distance","median_radius","opening_radius","closing_radius","hole_area"}
+            if inactive_log_parameter:parent=self.advanced_frame
             ttk.Label(parent,text=label,style="Card.TLabel",wraplength=260).pack(anchor="w",pady=(7,2))
             if isinstance(value,bool):
                 v=tk.BooleanVar(value=value);ttk.Checkbutton(parent,text="启用",variable=v).pack(anchor="w")
@@ -279,6 +334,7 @@ class Workbench:
                 self.threshold_slider=ttk.Scale(parent,orient="horizontal",from_=0,to=1,command=self.slider_changed)
                 self.threshold_slider.pack(fill="x",pady=(3,0));self.sync_slider()
             hint=PARAM_HELP.get(path[-1])
+            if inactive_log_parameter:hint="LoG 核中心计数模式下不使用此参数；切换到 regions 后生效。"
             if hint:ttk.Label(parent,text=hint,style="Muted.TLabel",wraplength=250).pack(anchor="w",pady=(2,2))
             v.trace_add("write",lambda *args:self.parameters_changed())
         self.toggle_advanced();self.formcanvas.yview_moveto(0)
@@ -323,6 +379,8 @@ class Workbench:
         self.preview_signature=None;self.preview_dir=None;self.preview_index=None
         self.clear_object_selection();self.display_folder=None
         self.cancel_preview_timer()
+        if getattr(self,"result_preview_mode",False):
+            self._clear_analysis_results("参数或视野已变化 · 请重新预览后查看候选结果。")
     def toggle_auto_preview(self):
         self.cancel_preview_timer()
         if self.auto_preview.get():
@@ -365,25 +423,48 @@ class Workbench:
         return result
     def choose_file(self,title):
         return filedialog.askopenfilename(parent=self.root,title=title,filetypes=[("显微图像","*.png *.tif *.tiff *.jpg *.jpeg"),("所有文件","*.*")])
+    def choose_rgb_component(self,c,key,a):
+        if np.array_equal(a[...,0],a[...,1]) and np.array_equal(a[...,1],a[...,2]):
+            c[key+"_channel"]=0;return
+        active=np.flatnonzero(np.any(a[...,:3]!=0,axis=(0,1)))
+        if len(active)==1:
+            c[key+"_channel"]=int(active[0]);return
+        channel=simpledialog.askinteger(
+            "RGB/RGBA 颜色分量",
+            f"{key}：选择用于此分析通道的颜色分量\n0 = 红色，1 = 绿色，2 = 蓝色。Alpha 不参与分析。",
+            parent=self.root,minvalue=0,maxvalue=2,
+        )
+        if channel is None:raise ValueError("未选择 RGB 颜色分量")
+        c[key+"_channel"]=channel
     def source(self,c,key,path):
         c[key]=str(Path(path).resolve())
-        if Path(path).suffix.lower() in (".tif",".tiff") and (self.assay not in RGB or key!="image"):
-            import tifffile
-            with tifffile.TiffFile(path) as t:
-                if len(t.series)==1 and t.series[0].axes=="CYX":
-                    n=t.series[0].shape[0]
-                    channel=simpledialog.askinteger("通道选择",f"{key}：CYX通道索引 (0–{n-1})",parent=self.root,minvalue=0,maxvalue=n-1)
-                    if channel is None:raise ValueError("未选择通道")
-                    c[key+"_channel"]=channel
+        if self.assay not in RGB or key!="image":
+            suffix=Path(path).suffix.lower()
+            if suffix in (".tif",".tiff"):
+                import tifffile
+                with tifffile.TiffFile(path) as t:
+                    if len(t.series)!=1:raise ValueError("每个输入文件应只包含一个图像序列")
+                    series=t.series[0]
+                    if series.axes=="CYX":
+                        n=series.shape[0]
+                        channel=simpledialog.askinteger("通道选择",f"{key}：CYX 通道索引 (0–{n-1})",parent=self.root,minvalue=0,maxvalue=n-1)
+                        if channel is None:raise ValueError("未选择通道")
+                        c[key+"_channel"]=channel
+                    elif series.axes=="YXS" and series.shape[-1] in (3,4):
+                        self.choose_rgb_component(c,key,series.asarray())
+            elif suffix in (".png",".jpg",".jpeg"):
+                with Image.open(path) as im:
+                    if im.mode in ("RGB","RGBA"):
+                        self.choose_rgb_component(c,key,np.asarray(im))
     def add(self):
         def apply(rows):
-            self.cases=rows;self.result_dir=None;self.output_map={};self.preview_dir=None;self.refresh()
+            self.cases=rows;self.result_dir=None;self.output_map={};self.preview_dir=None;self._clear_analysis_results();self.refresh()
         open_manager(self.root,self.assay,self.config()["settings"],self.cases,self.source,apply)
     def selected(self):
         v=self.tree.selection();return int(v[0]) if v else None
     def remove(self):
         i=self.selected()
-        if i is not None:self.cases.pop(i);self.result_dir=None;self.output_map={};self.preview_dir=None;self.refresh()
+        if i is not None:self.cases.pop(i);self.result_dir=None;self.output_map={};self.preview_dir=None;self._clear_analysis_results();self.refresh()
     def refresh(self):
         self.invalidate_preview();self.last_preview_attempt=None
         self.tree.delete(*self.tree.get_children())
@@ -403,7 +484,7 @@ class Workbench:
         self.apply_job(json.loads(Path(p).read_text(encoding="utf-8")))
     def apply_job(self,d):
         if d["schema"]!=1 or d["assay"] not in NAMES:raise ValueError("不支持的任务")
-        self.parameter_lock=copy.deepcopy(d.get("parameter_lock"));self.recommendation=copy.deepcopy(d.get("initial_parameter_suggestion"));self.assay=d["assay"];self.cases=d["cases"];self.settings=d["settings"];self.result_dir=None;self.output_map={};self.preview_dir=None
+        self.parameter_lock=copy.deepcopy(d.get("parameter_lock"));self.recommendation=copy.deepcopy(d.get("initial_parameter_suggestion"));self.assay=d["assay"];self.cases=d["cases"];self.settings=d["settings"];self.result_dir=None;self.output_map={};self.preview_dir=None;self._clear_analysis_results()
         self.title.configure(text=NAMES[self.assay]);self.highlight();self.make_form();self.refresh()
     def save(self):
         d=self.config();p=filedialog.asksaveasfilename(parent=self.root,defaultextension=".json")
@@ -416,8 +497,178 @@ class Workbench:
             if (folder/"preview_log.json").exists():raise ValueError("临时预览不能载入为正式结果")
             self.apply_job(json.loads((folder/"job.json").read_text(encoding="utf-8")));self.bind_results(folder)
     def bind_results(self,folder):
-        self.result_dir=folder;self.output_map={i:folder/f"case_{i+1:05d}" for i in range(len(self.cases)) if (folder/f"case_{i+1:05d}"/"manifest.json").is_file()}
+        self.result_dir=Path(folder);self.result_preview_mode=False
+        self.result_exported=not self._result_is_temporary(self.result_dir)
+        self.output_map={i:self.result_dir/f"case_{i+1:05d}" for i in range(len(self.cases)) if (self.result_dir/f"case_{i+1:05d}"/"manifest.json").is_file()}
         self.refresh()
+        self._show_analysis_results(self.result_dir,preview=False)
+        self.center_tabs.select(self.results_tab)
+    def _result_is_temporary(self,path):
+        try:Path(path).resolve().relative_to(Path(self.tmp.name).resolve());return True
+        except (ValueError,OSError):return False
+    def _clear_analysis_results(self,message="运行单视野预览或批量分析后，在此检查指标与质量提示。"):
+        if not hasattr(self,"analysis_results_tree"):return
+        self.analysis_results_tree.delete(*self.analysis_results_tree.get_children())
+        self.analysis_results_summary.set(message)
+        self.export_analysis_button.state(["disabled"])
+        self.ai_review_button.state(["disabled"])
+        self.result_preview_mode=False
+    def _show_analysis_results(self,folder,preview=False):
+        folder=Path(folder)
+        self.analysis_results_tree.delete(*self.analysis_results_tree.get_children())
+        case_dirs=[folder] if (folder/"manifest.json").is_file() else sorted(folder.glob("case_*"))
+        loaded=0
+        for case_dir in case_dirs:
+            manifest_path=case_dir/"manifest.json"
+            if not manifest_path.is_file():continue
+            try:record=json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError,json.JSONDecodeError):continue
+            loaded+=1;identity=(record.get("group",""),record.get("replicate",""),record.get("field",""))
+            for key,value in sorted(record.get("metrics",{}).items()):
+                if value is None:value_text="—"
+                elif isinstance(value,bool):value_text="是" if value else "否"
+                elif isinstance(value,(int,float)):value_text=f"{value:.6g}" if isinstance(value,float) else str(value)
+                else:continue
+                self.analysis_results_tree.insert("","end",values=(*identity,key,value_text))
+            for warning in record.get("warnings",[]):
+                self.analysis_results_tree.insert("","end",values=(*identity,"复核提示",warning),tags=("warning",))
+        self.analysis_results_tree.tag_configure("warning",background="#fff4db",foreground="#77520b")
+        log_path=folder/"batch_log.json"
+        log={}
+        if log_path.is_file():
+            try:log=json.loads(log_path.read_text(encoding="utf-8"))
+            except (OSError,json.JSONDecodeError):pass
+        for failure in log.get("failures",[]):
+            self.analysis_results_tree.insert("","end",values=(failure.get("group",""),failure.get("replicate",""),failure.get("field",""),"分析失败",failure.get("error","未知错误")),tags=("warning",))
+        self.result_preview_mode=preview
+        if preview:
+            self.analysis_results_summary.set(f"单视野预览候选结果 · 已读取 {loaded} 个视野 · 仅供检查，不能导出为正式结果。请同时检查上方分割叠加图和提示。")
+            self.export_analysis_button.state(["disabled"])
+            self.ai_review_button.state(["disabled"])
+        else:
+            expected=log.get("expected",loaded);success=log.get("successful",loaded);failures=len(log.get("failures",[]))
+            reviewed="已复核批次" if log.get("reviewed") else "待人工核查的候选结果"
+            self.analysis_results_summary.set(f"{reviewed} · 成功 {success}/{expected} · 失败 {failures} · 表格包含逐视野指标与质量提示；确认后再导出。")
+            if (folder/"results.xlsx").is_file():self.export_analysis_button.state(["!disabled"])
+            else:self.export_analysis_button.state(["disabled"])
+            if self.output_map and any(any((case_dir/name).is_file() for name in ("overlay.png","marker_merge_overlay.png","stained_area_overlay.png")) for case_dir in self.output_map.values()):
+                self.ai_review_button.state(["!disabled"])
+            else:self.ai_review_button.state(["disabled"])
+    def export_analysis_results(self):
+        if self.result_preview_mode or not self.result_dir or not (Path(self.result_dir)/"results.xlsx").is_file():
+            raise ValueError("请先完成批量分析；单视野预览不能导出为正式结果")
+        destination=filedialog.askdirectory(parent=self.root,title="选择已核查分析结果的导出位置")
+        if not destination:return
+        source=Path(self.result_dir).resolve();target=Path(destination).resolve()/source.name
+        if source==target:
+            self.result_exported=True;self.status.set("分析结果已在所选目录中，无需复制");return
+        if target.exists():raise FileExistsError(f"目标目录已存在，未覆盖任何文件：{target}")
+        shutil.copytree(source,target)
+        self.result_exported=True;self.status.set("已导出完整分析结果目录："+str(target))
+        messagebox.showinfo("导出完成",f"已导出分析结果及复核材料：\n{target}",parent=self.root)
+    def open_ai_result_review(self):
+        if self.ai_review_busy:raise ValueError("ChatGPT 复核正在运行")
+        if self.result_preview_mode or not self.result_dir or not self.output_map:
+            raise ValueError("请先完成批量分析；单视野临时预览不能提交复核")
+        from .codex_result_review import MAX_FIELDS
+        candidates=[]
+        for i,folder in sorted(self.output_map.items()):
+            manifest_path=folder/"manifest.json"
+            if not manifest_path.is_file():continue
+            overlay=next((folder/name for name in ("marker_merge_overlay.png","overlay.png","stained_area_overlay.png") if (folder/name).is_file()),None)
+            if overlay is None:continue
+            try:record=json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError,json.JSONDecodeError):continue
+            if i>=len(self.cases):continue
+            case=self.cases[i]
+            metric_text=" · ".join(f"{key}={value}" for key,value in record.get("metrics",{}).items() if key in ("candidate_nucleus_count","object_count","candidate_cell_count","valid_nc_ratio_count","positive_area_percent","mean_nc_ratio") and value is not None)
+            local_id=f'{case.get("group","")} / {case.get("replicate","")} / {case.get("field","")} · {Path(case["image"]).name}'
+            candidates.append({"index":i,"folder":folder,"manifest_path":manifest_path,"manifest_sha256":hashlib.sha256(manifest_path.read_bytes()).hexdigest(),"overlay":overlay,"record":record,"local_id":local_id,"metric_text":metric_text})
+        if not candidates:raise ValueError("结果目录中没有可复核的叠加预览")
+        win=tk.Toplevel(self.root);win.title("选择交给 ChatGPT 复核的视野");win.geometry("680x470");win.transient(self.root)
+        ttk.Label(win,text="选择需要复核的视野（每次最多 6 个）",style="Title.TLabel",padding=12).pack(anchor="w")
+        ttk.Label(win,text="将发送分割叠加预览、实验类型、分析指标和质量提示。不会发送原始 TIFF 文件、路径、组名或重复编号；预览像素本身仍可能包含可识别信息。",wraplength=640,padding=(12,4)).pack(anchor="w")
+        listing=tk.Listbox(win,selectmode="extended",exportselection=False,height=13)
+        listing.pack(fill="both",expand=True,padx=12,pady=8)
+        for item in candidates:listing.insert("end",item["local_id"]+(" · "+item["metric_text"] if item["metric_text"] else ""))
+        for index in range(min(MAX_FIELDS,len(candidates))):listing.selection_set(index)
+        status=tk.StringVar(value="需在本机安装官方 Codex CLI，并通过 codex login 使用 ChatGPT 登录。")
+        ttk.Label(win,textvariable=status,wraplength=640,padding=(12,0,12,8)).pack(anchor="w")
+        actions=ttk.Frame(win,padding=12);actions.pack(fill="x")
+        def launch_chatgpt_login():
+            from .codex_bridge import start_chatgpt_login
+            start_chatgpt_login()
+            messagebox.showinfo("ChatGPT 登录", "已打开官方 Codex 登录窗口。请在其中选择“Continue with ChatGPT”并完成登录；完成后回到软件重新发起复核。\n\n若当前 CLI 已登录其他认证方式，请先在终端运行 codex logout，再运行 codex login。",parent=win)
+        def start_review():
+            selected=list(listing.curselection())
+            if not selected:messagebox.showerror("选择视野","至少选择一个视野。",parent=win);return
+            if len(selected)>MAX_FIELDS:messagebox.showerror("选择视野",f"每次最多选择 {MAX_FIELDS} 个视野。",parent=win);return
+            chosen=[candidates[i] for i in selected]
+            consent=("现在将通过本机官方 Codex CLI 和你的 ChatGPT 登录，把所选视野的分割叠加 PNG、实验类型、数值指标、算法说明及质量警告发送给 ChatGPT。\n\n"
+                     "不会发送原始 TIFF 文件、文件路径、组名、重复编号或任务 JSON。PNG 包含原始图像像素，图内烧录的标签仍可能暴露身份信息。ChatGPT 返回的意见仅供质量检查，不会改变或确认任何定量结果。\n\n继续发送？")
+            if not messagebox.askyesno("授权 ChatGPT 复核",consent,parent=win):return
+            win.destroy();self.ai_review_busy=True;self.ai_review_button.state(["disabled"])
+            report_win=tk.Toplevel(self.root);report_win.title("ChatGPT 分析结果复核");report_win.geometry("760x560");report_win.transient(self.root)
+            text=tk.Text(report_win,wrap="word",height=25);text.pack(fill="both",expand=True,padx=12,pady=12)
+            text.insert("1.0","正在检查 ChatGPT 登录并提交所选叠加预览与脱敏指标…\n此意见不会修改分析结果。")
+            text.configure(state="disabled");self.ai_review_window=report_win
+            save_button=ttk.Button(report_win,text="另存复核意见",state="disabled");save_button.pack(anchor="e",padx=12,pady=(0,12))
+            save_button.configure(command=lambda:self.save_ai_result_review())
+            payload=[];local_snapshot=[]
+            for item in chosen:
+                record=item["record"]
+                effective=record.get("effective",{})
+                safe_parameters={key:effective[key] for key in ("nuclear_threshold_raw","cell_threshold_raw","min_area","seed_distance","watershed","compartment_source") if key in effective}
+                payload.append({"metrics":record.get("metrics",{}),"warnings":record.get("warnings",[]),"method":json.dumps({"algorithm":record.get("algorithm",""),"parameters":safe_parameters},ensure_ascii=False),"overlay":item["overlay"]})
+                local_snapshot.append({"id":item["local_id"],"manifest_path":item["manifest_path"],"manifest_sha256":item["manifest_sha256"]})
+            assay=self.assay
+            def worker():
+                try:
+                    from .codex_result_review import review
+                    result=review(assay,payload,consent=True)
+                    self.events.put(("ai_result_review",(result,None,local_snapshot,assay)))
+                except Exception as exc:self.events.put(("ai_result_review",(None,str(exc),local_snapshot,assay)))
+            threading.Thread(target=worker,daemon=True).start()
+        ttk.Button(actions,text="发送并复核",command=start_review,style="Accent.TButton").pack(side="right")
+        ttk.Button(actions,text="取消",command=win.destroy).pack(side="right",padx=8)
+        ttk.Button(actions,text="使用 ChatGPT 登录",command=lambda:self.safe(launch_chatgpt_login)).pack(side="left")
+    def _format_ai_result_review(self,report):
+        severity={"critical":"严重问题","warning":"需要检查","info":"提示"}
+        lines=["ChatGPT 复核意见（仅供参考，不是准确性认证）","",report.get("summary","")]
+        for i,item in enumerate(report.get("findings",[]),1):
+            lines.extend(["",f'{i}. 视野 {item["field"]} · {severity.get(item["severity"],item["severity"])}',"观察："+item["issue"],"依据："+item["evidence"],"建议人工检查："+item["manual_check"]])
+        for title,key in (("跨视野观察","cross_field_notes"),("限制","limitations")):
+            values=report.get(key,[])
+            if values:lines.extend(["",title,*["• "+v for v in values]])
+        return "\n".join(lines)
+    def finish_ai_result_review(self,report,error,local_snapshot,assay):
+        self.ai_review_busy=False
+        if self.ai_review_button.winfo_exists():self.ai_review_button.state(["!disabled"])
+        win=self.ai_review_window
+        if not win or not win.winfo_exists():return
+        text=next((w for w in win.winfo_children() if isinstance(w,tk.Text)),None)
+        if error:
+            self.status.set("ChatGPT 复核失败："+error)
+            if text and text.winfo_exists():text.configure(state="normal");text.delete("1.0","end");text.insert("1.0","复核失败："+error);text.configure(state="disabled")
+            return
+        for item in local_snapshot:
+            try:current=hashlib.sha256(Path(item["manifest_path"]).read_bytes()).hexdigest()
+            except OSError:current=""
+            if current!=item["manifest_sha256"]:
+                self.status.set("复核已丢弃：分析结果在请求期间发生变化，请重新提交")
+                if text and text.winfo_exists():text.configure(state="normal");text.delete("1.0","end");text.insert("1.0","所选分析结果在复核期间发生变化，意见未关联到当前结果。请重新运行复核。");text.configure(state="disabled")
+                return
+        self.last_ai_review_doc={"schema":1,"utc":datetime.now().astimezone().isoformat(),"assay":assay,"provider":"ChatGPT-authenticated official Codex CLI","scope":"Selected overlays, sanitized metrics, methods and warnings; no source paths or group/replicate identifiers were sent.","fields":[{"id":x["id"],"manifest_sha256":x["manifest_sha256"]} for x in local_snapshot],"review":report,"limitations":["Model opinion is advisory and may be wrong.","It does not change, validate or approve quantitative results."]}
+        if text and text.winfo_exists():text.configure(state="normal");text.delete("1.0","end");text.insert("1.0",self._format_ai_result_review(report));text.configure(state="disabled")
+        for button in win.winfo_children():
+            if isinstance(button,ttk.Button) and button.cget("text")=="另存复核意见":button.state(["!disabled"])
+        self.status.set("ChatGPT 复核完成 · 仅供参考 · 定量结果未更改")
+    def save_ai_result_review(self):
+        if not self.last_ai_review_doc:raise ValueError("当前没有可保存的 ChatGPT 复核意见")
+        path=filedialog.asksaveasfilename(parent=self.ai_review_window,title="另存 ChatGPT 复核意见",defaultextension=".json",filetypes=[("JSON","*.json")])
+        if not path:return
+        with Path(path).open("x",encoding="utf-8") as stream:json.dump(self.last_ai_review_doc,stream,ensure_ascii=False,indent=2,allow_nan=False)
+        self.status.set("已另存 ChatGPT 复核意见（与原分析结果分开）："+path)
     def original_display(self,c):
         def load(path,channel,rgb):return load_rgb_local(path) if rgb else load_plane(path,channel)
         return self.display_cache.get(c["image"],c.get("image_channel"),self.assay in RGB,load)
@@ -625,9 +876,11 @@ class Workbench:
         if check["locked"]:msg="代表性视野已确认锁定，校准文件及任务一致。"+msg
         if not messagebox.askyesno("确认批量分析",msg+"\n\n将统一参数应用于 "+str(len(d["cases"]))+" 个视野，不按分组自动调参。",parent=self.root):
             self.schedule_preview();return
-        p=filedialog.askdirectory(parent=self.root,title="选择分析结果保存位置")
-        if p:self.start(d,Path(p)/datetime.now().strftime("analysis_%Y%m%d_%H%M%S_%f"),"batch")
-        else:self.schedule_preview()
+        if self.result_dir and self._result_is_temporary(self.result_dir) and not self.result_exported:
+            if not messagebox.askyesno("替换待核查结果","上一次分析结果尚未导出。继续会清除该临时结果。是否继续？",parent=self.root):return
+            shutil.rmtree(self.result_dir,ignore_errors=True)
+        out=Path(self.tmp.name)/datetime.now().strftime("analysis_%Y%m%d_%H%M%S_%f")
+        self.start(d,out,"batch")
     def unlock_parameters(self):
         if self.parameter_lock is None:self.status.set("当前无参数锁定");return
         if messagebox.askyesno("解除锁定","解除校准参数锁定？原有批次及记录不变。",parent=self.root):
@@ -713,8 +966,8 @@ class Workbench:
     def consolidate(self):
         if not self.result_dir:raise ValueError("请先运行或载入自动分析结果")
         d=json.loads((self.result_dir/"job.json").read_text(encoding="utf-8"))
-        p=filedialog.askdirectory(parent=self.root,title="选择复核汇总保存位置")
-        if p:self.start(d,Path(p)/datetime.now().strftime("reviewed_%Y%m%d_%H%M%S_%f"),"reviewed",self.result_dir)
+        out=Path(self.tmp.name)/datetime.now().strftime("reviewed_%Y%m%d_%H%M%S_%f")
+        self.start(d,out,"reviewed",self.result_dir)
     def local_preview(self):
         d=self.selected_job()
         if not d:raise ValueError("请选择样本")
@@ -859,6 +1112,9 @@ class Workbench:
             from .source_studio_ui import open_source_studio
             open_source_studio(self.root,self.config())
         else:
+            if self.assay not in ("transwell","colony"):
+                messagebox.showinfo("当前实验暂不支持自适应校准","AI 自适应校准目前仅支持 Transwell 和克隆形成。核质比候选分割可在右侧调整参数，并通过单视野预览和下方分析结果表检查；请不要把候选结果当作自动校准结果。",parent=self.root)
+                return
             from .adaptive_ui import open_adaptive
             open_adaptive(self.root,self.config())
     def reference_diagnostics(self):
@@ -888,6 +1144,8 @@ class Workbench:
             while True:
                 kind,value=self.events.get_nowait()
                 if kind=="progress":self.progress.set(value);continue
+                if kind=="ai_result_review":
+                    self.finish_ai_result_review(*value);continue
                 self.busy=False;self.cancel_event=None;self.cancel_button.state(["disabled"])
                 for b in self.work_buttons:b.state(["!disabled"])
                 active=self.running_kind;self.running_kind=None
@@ -925,7 +1183,11 @@ class Workbench:
                         self.preview_index=self.pending_preview_index;self.preview_dir=out/"case_00001";self.preview_signature=None if local else self.running_preview_signature;self.last_preview_output=out
                         self.view.set("双图对照");self.safe(self.show_view)
                         m=json.loads((self.preview_dir/"manifest.json").read_text(encoding="utf-8"));metrics=m["metrics"]
-                        info=" · ".join(f"{k}={metrics[k]}" for k in ("object_count","candidate_cell_count","droplet_candidate_count","red_only_count","double_positive_count") if k in metrics)
+                        self.result_dir=self.preview_dir
+                        self._show_analysis_results(self.preview_dir,preview=True)
+                        self.center_tabs.select(self.results_tab)
+                        metric_keys=("candidate_nucleus_count","valid_nc_ratio_count","mean_nc_ratio") if "candidate_nucleus_count" in metrics else ("candidate_cell_count","droplet_candidate_count","red_only_count","double_positive_count") if "candidate_cell_count" in metrics else ("object_count","droplet_candidate_count","red_only_count","double_positive_count")
+                        info=" · ".join(f"{k}={metrics[k]}" for k in metric_keys if k in metrics)
                         qc=m.get("effective",{}).get("segmentation_qc",{}).get("flag")
                         self.status.set(("局部预览 · 仅局部诊断，正式ROI未改变 · " if local else "预览完成 · ")+(info+" · " if info else "")+("QC: "+qc+" · " if qc in ("empty","near_full") else "")+"检查叠加或掩膜，满意后运行批量分析")
                     else:
@@ -944,7 +1206,13 @@ class Workbench:
         except queue.Empty:pass
         self.root.after(100,self.poll)
     def close(self):
+        if self.ai_review_busy:messagebox.showinfo("ChatGPT 复核中","请等待当前复核结束后再关闭，以免中断请求。",parent=self.root);return
         if self.busy:messagebox.showinfo("分析中","请待当前本地任务结束后关闭。",parent=self.root);return
+        if self.result_dir and self._result_is_temporary(self.result_dir) and not self.result_exported and (Path(self.result_dir)/"results.xlsx").is_file():
+            if not messagebox.askyesno("尚未导出的分析结果","本次分析结果仍保存在临时目录，关闭后会清除。要先导出结果再关闭吗？\n\n选择“是”打开导出位置；选择“否”关闭并清除临时结果。",parent=self.root):
+                self.cancel_preview_timer();self.display_cache.clear();self.tmp.cleanup();self.root.destroy();return
+            self.export_analysis_results()
+            if not self.result_exported:return
         self.cancel_preview_timer();self.display_cache.clear();self.tmp.cleanup();self.root.destroy()
 
 def compare_images(raw,overlay):

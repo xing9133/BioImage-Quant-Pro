@@ -7,10 +7,33 @@ from .adaptive import ALLOWED,parse_proposals
 from .ai_advisor import prompt_for,preview_bytes
 
 def executable():
-    name="codex.exe" if os.name=="nt" else "codex"
-    exe=shutil.which(name)
-    if not exe:raise ValueError("Install official native Codex CLI, run codex login in a terminal, then restart app. Windows .cmd shims are not supported by this bridge.")
-    return str(Path(exe).resolve())
+    names=("codex.exe","codex.ps1") if os.name=="nt" else ("codex",)
+    for name in names:
+        exe=shutil.which(name)
+        if not exe and os.name=="nt":
+            exe=next((str(Path(directory)/name) for directory in os.environ.get("PATH","").split(os.pathsep)
+                      if directory and (Path(directory)/name).is_file()),None)
+        if exe:return str(Path(exe).resolve())
+    raise ValueError("Install the official Codex CLI and run `codex login` in a terminal before requesting ChatGPT review.")
+
+def command_prefix():
+    exe=executable()
+    if os.name=="nt" and exe.casefold().endswith(".ps1"):
+        shell=shutil.which("pwsh.exe") or shutil.which("powershell.exe")
+        if not shell:raise ValueError("PowerShell is required to start the installed Codex CLI shim")
+        return [str(Path(shell).resolve()),"-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",exe]
+    return [exe]
+
+def start_chatgpt_login():
+    """Open a visible interactive official Codex CLI login for the user."""
+    exe=executable()
+    if os.name=="nt" and exe.casefold().endswith(".ps1"):
+        shell=shutil.which("pwsh.exe") or shutil.which("powershell.exe")
+        if not shell:raise ValueError("PowerShell is required to start ChatGPT sign-in")
+        args=[str(Path(shell).resolve()),"-NoLogo","-NoProfile","-ExecutionPolicy","Bypass","-File",exe,"login"]
+    else:args=[exe,"login"]
+    flags=getattr(subprocess,"CREATE_NEW_CONSOLE",0) if os.name=="nt" else 0
+    return subprocess.Popen(args,env=environment(),creationflags=flags)
 
 def environment():
     # Avoid forwarding arbitrary provider keys, CI secrets or plugin configuration.
@@ -19,7 +42,7 @@ def environment():
 
 def status():
     try:
-        r=subprocess.run([executable(),"login","status"],env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8",errors="replace",timeout=15,check=False)
+        r=subprocess.run(command_prefix()+["login","status"],env=environment(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding="utf-8",errors="replace",timeout=15,check=False)
     except subprocess.TimeoutExpired:raise ValueError("Codex status timed out") from None
     s=(r.stdout+" "+r.stderr).casefold()
     if r.returncode==0 and "logged in using chatgpt" in s:return "chatgpt"
@@ -37,11 +60,11 @@ def advise(base,problem,images=(),consent=False):
     if consent is not True:raise ValueError("Explicit external transmission consent required")
     if len(images)>2:raise ValueError("At most two calibration previews")
     if status()!="chatgpt":raise ValueError("ChatGPT-authenticated Codex CLI required; run codex login. Login status is not proof of usable inference quota.")
-    exe=executable()
+    prefix=command_prefix()
     with tempfile.TemporaryDirectory(prefix="bioimage-codex-advice-") as tmp:
         root=Path(tmp);sch=root/"schema.json";out=root/"answer.json"
         sch.write_text(json.dumps(schema()),encoding="utf-8")
-        args=[exe,"exec","--ignore-user-config","--ephemeral","--sandbox","read-only","--skip-git-repo-check","--color","never","--output-schema",str(sch),"--output-last-message",str(out)]
+        args=prefix+["exec","--ignore-user-config","--ephemeral","--sandbox","read-only","--skip-git-repo-check","--color","never","--output-schema",str(sch),"--output-last-message",str(out)]
         for i,path in enumerate(images):
             p=root/f"preview_{i}.png";p.write_bytes(preview_bytes(path));args.extend(["--image",str(p)])
         args.append("-")

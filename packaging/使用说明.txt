@@ -1,0 +1,14 @@
+BioImage Quant Pro Windows 便携版
+
+1. 将 ZIP 完整解压至本地文件夹，然后双击 start.bat。
+2. 也可以直接双击 BioImageQuantPro.exe。无需安装 Python 或管理员权限。
+3. 请保留 _internal 文件夹；不能只复制 EXE，也不要在 ZIP 内直接运行。
+4. 本包包含常规 CPU 图像分析和桌面界面。Cellpose、StarDist、napari、模型权重、Docker 和 Codex CLI 不随包提供；相关高级功能需另行配置。
+5. USER-GUIDE-ZH.md 为原项目使用手册。self-test.json 记录本次打包后的 GUI、CPU 分析和算法指纹自检结果。
+
+源码目录操作：
+双击 build_windows.bat 可重新打包，首次需要联网下载 Python 依赖；需预先安装带 Tcl/Tk 的 Windows Python 3.11 或更新版本（推荐 3.11/3.12）。
+打包产物位于 dist 的时间戳子目录；源码根目录的 start.bat 自动启动最近一次成功验证的版本。修改源码后请重新打包。
+build_windows.bat 失败时会显示错误并暂停；详细输出保存在 build-windows.log。
+
+此软件仍为原项目的科研预览版本；打包自检验证程序启动和合成数据分析，不代表真实生物样本准确性验证。

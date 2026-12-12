@@ -45,3 +45,15 @@ def test_preflight_mismatched_channel_dimensions(tmp_path):
     p=tmp_path/"a.tif";q=tmp_path/"b.tif";tifffile.imwrite(p,a);tifffile.imwrite(q,b)
     d={"schema":1,"assay":"coloc","settings":defaults("coloc"),"cases":[{"group":"G","replicate":"R","field":"F","image":str(p),"signal":str(q)}]}
     with pytest.raises(ValueError,match="dimensions"):preflight(d)
+
+def test_preflight_accepts_explicit_yxs_rgb_tiff_components(tmp_path):
+    paths=[]
+    for index in (0,1,2):
+        a=np.zeros((32,32,4),np.uint8);a[...,index]=80;a[...,3]=255
+        p=tmp_path/f"component-{index}.tif";tifffile.imwrite(p,a,photometric="rgb");paths.append(p)
+    case={"group":"G1","replicate":"R1","field":"1",
+          "image":str(paths[0]),"image_channel":0,
+          "nuclei":str(paths[2]),"nuclei_channel":2,
+          "cell_marker":str(paths[1]),"cell_marker_channel":1}
+    d={"schema":1,"assay":"nc_auto","settings":defaults("nc_auto"),"cases":[case]}
+    assert preflight(d)=={"fields":1,"groups":1,"replicates":1,"locked":False}

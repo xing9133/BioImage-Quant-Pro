@@ -26,6 +26,26 @@ from .workspace import digest,write_json,now
 from .reporting import _table
 from .segmentation import boundaries
 
+def _color_component_index(a,channel):
+    if a.ndim!=3 or a.shape[-1] not in (3,4):
+        raise ValueError("Require an RGB/RGBA image with three color components")
+    if channel is None:
+        if np.array_equal(a[...,0],a[...,1]) and np.array_equal(a[...,1],a[...,2]):
+            active=np.array([0])
+        else:
+            active=np.flatnonzero(np.any(a[...,:3]!=0,axis=(0,1)))
+        if len(active)!=1:
+            raise ValueError("Cannot infer one RGB/RGBA component; select R, G, or B for this analysis channel")
+        channel=int(active[0])
+    if type(channel) is not int or not 0<=channel<3:
+        raise ValueError("RGB component index must be 0 (red), 1 (green), or 2 (blue); alpha is not an analysis channel")
+    return channel
+
+
+def _color_plane(a,channel):
+    return a[...,_color_component_index(a,channel)].copy()
+
+
 def load_plane(path,channel=None):
     raw=Path(path).read_bytes()
     if Path(path).suffix.lower() in (".tif",".tiff"):
@@ -39,19 +59,26 @@ def load_plane(path,channel=None):
                 if len(series.pages)==series.shape[0] and series.pages[channel] is not None and series.pages[channel].axes=="YX" and tuple(series.pages[channel].shape)==tuple(series.shape[1:]) and series.pages[channel].dtype==series.dtype and getattr(series,"transform",None) is None:
                     a=series.pages[channel].asarray()
                 else:a=series.asarray()[channel].copy()
-            else:raise ValueError("Require YX or explicit channel index for CYX TIFF; no Z/T projection")
+            elif series.axes=="YXS":
+                a=_color_plane(series.asarray(),channel)
+            else:raise ValueError("Require a YX plane, a CYX TIFF with a selected channel, or an RGB/RGBA image with a selected color component; no Z/T projection")
     else:
-        if channel is not None:raise ValueError("Channel selection requires CYX TIFF")
         with Image.open(io.BytesIO(raw)) as im:
-            if getattr(im,"n_frames",1)!=1 or im.mode!="L":raise ValueError("Require grayscale PNG or native YX TIFF")
-            a=np.array(im)
+            if getattr(im,"n_frames",1)!=1:raise ValueError("Require a single image plane")
+            if im.mode=="L" and channel is None:a=np.array(im)
+            elif im.mode in ("RGB","RGBA"):a=_color_plane(np.array(im),channel)
+            else:raise ValueError("Require grayscale or RGB/RGBA image input")
     return a,digest(raw)
 
 def load_rgb_local(path):
     raw=Path(path).read_bytes()
     with Image.open(io.BytesIO(raw)) as im:
-        if im.mode!="RGB" or getattr(im,"n_frames",1)!=1:raise ValueError("Require single RGB image")
-        return np.array(im),digest(raw)
+        if im.mode not in ("RGB","RGBA") or getattr(im,"n_frames",1)!=1:raise ValueError("Require single RGB/RGBA image")
+        a=np.array(im)
+        if im.mode=="RGBA":
+            if np.any(a[...,3]!=255):raise ValueError("Transparent RGB images are not supported for color analysis")
+            a=a[...,:3]
+        return a,digest(raw)
 
 def native(value):
     if isinstance(value,np.generic):return value.item()
@@ -79,6 +106,8 @@ def visualize(image,labels,positive=None):
 
 def methods(assay,effective):
     descriptions={"puncta_pair":"Two-channel candidate puncta, maximum-cardinality one-to-one centroid proximity pairing.","neurite":"Thresholded 2D fiber candidate skeleton and graph branch measurements.","live_dead":"Live/dead reporter classification in independent supplied cell masks; ambiguous classes retained.","tunel":"Nuclear TUNEL positivity using recorded nuclear and signal thresholds.","masson":"HSV collagen candidate area relative to OD tissue mask.","sirius_red":"Brightfield red collagen candidate area relative to OD tissue mask.","nissl":"Nissl color candidate objects and tissue-normalized density.","sa_beta_gal":"Blue stain candidate area, not a positive-cell rate.","ttc":"Pale TTC candidate area in explicit hemisphere labels, indirect edema correction.","tandem":"Red-anchored reporter puncta classified by overlap with thresholded green candidates.","probe_intensity":"Native signal intensity over identical valid ROI or supplied cell mask; optional positive area threshold independent of MFI.","mitochondria":"Native mitochondrial signal threshold, connected structures, skeleton graph and shape descriptors.","puncta":"Native punctate signal segmentation, candidate area and intensity, optional cell assignment.","ratio_image":"Ratio of background-corrected native channel sums in identical ROI or supplied cell masks, with saturation checks.","golgi":"Dark foreground candidate segmentation, 2D skeleton and explicit soma-centered Sholl.","microglia":"IBA1 foreground and soma-seeded watershed candidates; calibrated pixel-graph skeleton, branch topology, Sholl and finite-scale box descriptors.","abeta":"Thresholded Aβ plaque candidates, area, size and native fluorescence.","amyloid_spatial":"Registered Aβ/IBA1/CD68 positive masks, 2D overlap and nearest-plaque disjoint distance shells.","ihc":"Two-stain nonnegative H/DAB optical-density unmixing and tissue-normalized DAB positive area, integrated and average OD.","ihc_hscore":"Mean DAB OD in supplied cell masks classified into four intensity grades; H-score weighted 0–300.","oil_red_o":"Red HSV and red-excess thresholds in the analysis ROI.","bodipy":"Native fluorescence threshold and candidate droplet measurement, optional cell-label assignment.","filipin":"Native fluorescence intensity and positive area, optional cell-mask measurements.","nc_auto":"Marker-constrained nuclear-seeded watershed candidate cell masks and nuclear/cytoplasmic intensity ratio.","if_multi":"Shared nuclear masks with native-intensity per-marker fluorescence and pairwise nuclear co-positivity.","if":"Nuclear segmentation and native-intensity fluorescence measurements, fixed positive threshold and background correction.","coloc":"Full-ROI Pearson correlation and thresholded Manders fractions on aligned channels.","nc":"Nuclear and cytoplasmic mean intensity from explicit matched compartment masks.","transwell":"Crystal-violet foreground segmentation followed by connected-component or marker-controlled watershed labeling; optional area/circularity exclusions.","colony":"Stained colony candidate segmentation and object-area measurement; no automatic verification of colony cell number.","scratch":"Local intensity standard deviation with morphological closing and central-component selection; width is foreground pixel count per eligible scanline.","scratch_pair":"Identical scratch parameters were applied to paired fields; closure was computed as 100 × (A0 − At)/A0.","edu":"DAPI nuclei were segmented using the recorded native-intensity threshold method, and EdU-positive nuclei were classified using the specified fraction of nuclear pixels above the EdU threshold."}
+    if assay=="nc_auto":descriptions[assay]="Smoothed nuclear candidates plus marker-supported bounded perinuclear cytoplasm candidates. Ratios are reported only when minimum cytoplasm area and positive intensity checks pass; these masks do not represent observed complete cell boundaries."
+    if assay=="transwell" and effective.get("count_method")=="nuclei_log":descriptions[assay]="Purple RGB stain mask for the auxiliary stained-area metric plus green-channel Laplacian-of-Gaussian dark nuclear-center candidates. Counts are estimated nuclei, not complete cell boundaries; inspect the center overlay and validate against manual counts."
     if assay in ("scratch","scratch_pair") and effective.get("mode")=="robust_texture":descriptions[assay]="ROI-masked robust intensity scaling and multiscale local standard deviation plus gradient texture; Otsu-derived threshold and connected candidate selection. Width uses eligible scanlines; candidate requires visual review."
     if assay=="bodipy" and effective.get("segmentation",{}).get("mode")=="local_contrast":descriptions[assay]="Native fluorescence ROI-masked morphological background correction, residual contrast threshold with MAD noise floor and absolute raw floor, followed by candidate droplet segmentation."
     if assay=="tandem" and any(effective.get(k,{}).get("mode")=="local_contrast" for k in ("red_segmentation","green_segmentation")):descriptions[assay]="Independent native channel foreground modes (fixed or ROI-masked residual contrast), red-anchored green overlap classification; ambiguous objects retained."
@@ -105,6 +134,13 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         a,h=load_rgb_local(path) if rgb else load_plane(path,channel)
         source[key]={"path":str(Path(path).resolve()),"sha256":h,"shape":list(a.shape),"dtype":str(a.dtype)}
         if channel is not None:source[key]["channel"]=channel
+        if not rgb and Path(path).suffix.lower() in (".tif",".tiff"):
+            with tifffile.TiffFile(path) as f:
+                series=f.series[0] if len(f.series)==1 else None
+                if series is not None and series.axes=="YXS":
+                    source[key]["channel"]=int(_color_component_index(series.asarray(),channel))
+                    source[key]["channel_layout"]="RGB/RGBA component"
+                    source[key]["channel_selection"]="explicit" if channel is not None else "automatic single-color component"
         return a
     exclude=None
     if case.get("exclude"):
@@ -332,6 +368,8 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         image=read("image");nuclei=read("nuclei");cells=read("cells")
         result=nuclear_cytoplasmic(image,nuclei,cells,**config)
     else:raise ValueError("Unknown assay")
+    if any(v.get("channel_layout")=="RGB/RGBA component" for v in source.values()):
+        result.warnings.append("R/G/B components were extracted from a rendered RGB/RGBA image. Display scaling, clipping, LUT or gamma may alter fluorescence intensities; use native grayscale or CYX planes for quantitative intensity when available.")
     if correction is not None:
         if source!=correction["sources"]:raise ValueError("Source changed since baseline")
         result.warnings.append("Human-corrected labels override automatic segmentation filters; raw channel measurements recomputed.")
@@ -358,6 +396,19 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         write_json(out/"review_log.json",correction["audit"])
     tifffile.imwrite(out/"labels.tif",result.labels)
     Image.fromarray(visualize(image,result.labels,result.extra.get("positive_labels"))).save(out/"overlay.png")
+    if assay=="nc_auto":
+        compartment_overlay=visualize(image,result.extra["candidate_cells"])
+        compartment_overlay[boundaries(result.extra["cytoplasmic_labels"])]=[40,220,255]
+        compartment_overlay[boundaries(result.labels)]=[255,210,40]
+        Image.fromarray(compartment_overlay).save(out/"compartment_overlay.png")
+    if assay=="transwell" and isinstance(result.extra.get("stained_mask"),np.ndarray):
+        stain_mask=result.extra["stained_mask"].astype(bool)
+        tifffile.imwrite(out/"purple_stain_mask.tif",stain_mask.astype(np.uint8))
+        stain_overlay=image.copy()
+        if stain_mask.any():
+            stain_overlay[stain_mask]=np.rint(stain_overlay[stain_mask].astype(np.float32)*.55+np.array([255,190,0],np.float32)*.45).astype(np.uint8)
+        stain_overlay[result.labels>0]=[0,255,0]
+        Image.fromarray(stain_overlay).save(out/"stained_area_overlay.png")
     if assay in ("golgi","mitochondria","neurite"):
         overlay=visualize(image,result.labels)
         overlay[result.extra["skeleton_labels"]>0]=[70,215,255]
@@ -408,7 +459,7 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
             if raw is not None and len(raw)<=MAX_TABLE:(out/"preview_objects.json").write_bytes(raw)
             else:result.warnings.append("Object inspection index unavailable or exceeds preview budget; inspect formal table or select smaller ROI.")
     for k,v in result.extra.items():
-        if preview_only and k not in ("roi","class_mask","channel_a_mask","channel_b_mask","green_labels","iba1_mask","cd68_mask","triple_overlap_mask","soma_labels","skeleton_labels","cell_labels","later_labels"):continue
+        if preview_only and k not in ("roi","class_mask","channel_a_mask","channel_b_mask","green_labels","iba1_mask","cd68_mask","triple_overlap_mask","soma_labels","skeleton_labels","cell_labels","later_labels","candidate_cells","cytoplasmic_labels","nuclear_foreground","marker_support"):continue
         if isinstance(v,np.ndarray):
             if k.endswith("overlay"):Image.fromarray(v).save(out/(k+".png"))
             else:tifffile.imwrite(out/(k+".tif"),v.astype(np.uint8) if v.dtype==bool else v)
@@ -416,6 +467,7 @@ def analyze_case(assay,case,settings,out,correction=None,allow_custom_source=Fal
         else:write_json(out/(k+".json"),native(v))
     adaptive=assay in ("bodipy","tandem") and any(result.effective.get(k,{}).get("mode")=="local_contrast" for k in ("segmentation","red_segmentation","green_segmentation"))
     report={"schema":1,"assay":assay,"algorithm":("custom-source-"+plugin["id"] if plugin is not None else "paired-custom-source-v1" if pair_plugins is not None else assay+"-local-contrast-v1" if adaptive else assay+"-cpu-v1"),"software_version":__version__,"utc":now(),"reviewed":correction is not None,"group":case["group"],"replicate":case["replicate"],"field":case["field"],"sources":source,"effective":native(result.effective),"metrics":native(result.metrics),"warnings":result.warnings,"dependencies":{x:version(x) for x in ("numpy","scipy","scikit-image","opencv-python-headless","tifffile")},"outputs":{p.name:digest(p.read_bytes()) for p in out.iterdir()}}
+    if assay=="nc_auto":report["algorithm"]="nc-auto-marker-supported-shell-v2"
     if preview_only:
         report["preview_only"]=True
         write_json(out/"manifest.json",report)

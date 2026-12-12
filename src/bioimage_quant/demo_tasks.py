@@ -14,7 +14,7 @@ def create_demo(folder,assay):
         for cy in (40,90,140,190):
             for cx in (40,90,140,190,240,290):a[(x-cx)**2+(y-cy)**2<=36]=[145,30,155]
         p=folder/"SYNTHETIC_transwell.png";Image.fromarray(a).save(p)
-        settings={"parameters":{"threshold":.15,"min_area":20,"watershed":False}}
+        settings={"count_method":"regions","parameters":{"threshold":.15,"min_area":20,"watershed":False}}
     elif assay=="edu":
         d=np.zeros((256,320),np.uint16);s=d.copy()
         for i,cx in enumerate((40,90,140,190,240,290)):

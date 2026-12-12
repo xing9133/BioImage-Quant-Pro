@@ -54,7 +54,83 @@ def checked_labels(labels,region,binary=False):
     from skimage.measure import label
     return compact(label(a,background=0,connectivity=2))
 
-def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max_circularity=None,assay="transwell",plated_cells=None,corrected_labels=None,candidate_labels=None):
+def _transwell_log_candidates(image,region,p,purple_threshold,log_threshold,center_intensity_max,local_contrast_min):
+    """Estimate Transwell cell centers using a purple stain mask and green-channel LoG."""
+    import cv2
+    from skimage import feature
+    if not np.isfinite(purple_threshold) or not 0<=purple_threshold<=255:
+        raise ValueError("purple_threshold must be in 0-255 RGB units")
+    if not np.isfinite(log_threshold) or log_threshold<=0:
+        raise ValueError("log_threshold must be positive")
+    if not np.isfinite(center_intensity_max) or not 0<=center_intensity_max<=255:
+        raise ValueError("center_intensity_max must be in 0-255 RGB units")
+    if not np.isfinite(local_contrast_min) or not 0<=local_contrast_min<=255:
+        raise ValueError("local_contrast_min must be in 0-255 RGB units")
+    h,w=image.shape[:2]
+    sx,sy=w/2048.0,h/1536.0
+    if abs(sx-sy)/max(sx,sy)>.02:
+        raise ValueError("LoG 核心计数要求图像纵横比接近 2048×1536 参考视野")
+    interpolation=cv2.INTER_AREA if sx>=1 and sy>=1 else cv2.INTER_LINEAR
+    rgb=cv2.resize(image,(2048,1536),interpolation=interpolation)
+    scope=cv2.resize(region.astype(np.uint8),(2048,1536),interpolation=cv2.INTER_NEAREST)>0
+    red,green,blue=(rgb[...,i].astype(np.float32) for i in range(3))
+    purple_score=(red+blue)/2.0-green
+    mask=(purple_score>float(purple_threshold))&scope
+    for op,size in ((cv2.MORPH_OPEN,15),(cv2.MORPH_CLOSE,9)):
+        kernel=cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(size,size))
+        mask=cv2.morphologyEx(mask.astype(np.uint8),op,kernel)>0
+    mask=ndi.binary_fill_holes(mask)&scope
+    components,n=ndi.label(mask)
+    sizes=np.bincount(components.ravel())
+    keep=sizes>=p.min_area
+    keep[0]=False
+    mask=keep[components]
+
+    green_small=cv2.resize(green.astype(np.uint8),(1024,768),interpolation=cv2.INTER_AREA)
+    blobs=feature.blob_log((255.0-green_small)/255.0,min_sigma=3.5,max_sigma=10.0,num_sigma=7,
+                           threshold=float(log_threshold),overlap=.45)
+    distance=ndi.distance_transform_edt(mask)
+    detections=[]
+    for ys,xs,sigma in blobs:
+        y,x=int(ys*2),int(xs*2)
+        radius=float(sigma*2*np.sqrt(2.0))
+        if not (0<=y<1536 and 0<=x<2048):
+            continue
+        if distance[y,x]<max(10.0,radius*.65):
+            continue
+        y0,y1=max(0,y-30),min(1536,y+31)
+        x0,x1=max(0,x-30),min(2048,x+31)
+        yy,xx=np.ogrid[y0:y1,x0:x1]
+        r2=(yy-y)**2+(xx-x)**2
+        patch=green[y0:y1,x0:x1]
+        center=patch[r2<6**2]
+        ring=patch[(r2>12**2)&(r2<20**2)]
+        if center.size==0 or ring.size==0:
+            continue
+        center_mean=float(center.mean())
+        contrast=float(ring.mean()-center_mean)
+        if center_mean>float(center_intensity_max) or contrast<float(local_contrast_min):
+            continue
+        ox=int(np.clip(round(x/sx),0,w-1));oy=int(np.clip(round(y/sy),0,h-1))
+        detections.append((ox,oy,float(radius/np.sqrt(sx*sy)),center_mean,contrast))
+
+    labels=np.zeros((h,w),np.int32)
+    yy,xx=np.ogrid[-2:3,-2:3]
+    disk=xx*xx+yy*yy<=4
+    for label_id,(x,y,*_) in enumerate(detections,1):
+        y0,y1=max(0,y-2),min(h,y+3);x0,x1=max(0,x-2),min(w,x+3)
+        local=disk[y0-(y-2):y1-(y-2),x0-(x-2):x1-(x-2)]
+        view=labels[y0:y1,x0:x1]
+        view[(local)&(view==0)]=label_id
+    stain=cv2.resize(mask.astype(np.uint8),(w,h),interpolation=cv2.INTER_NEAREST)>0
+    stain &= region
+    return labels,stain,detections,{"reference_shape_yx":[1536,2048],"purple_threshold":float(purple_threshold),
+        "min_component_area_px2":p.min_area,"opening_kernel":15,"closing_kernel":9,
+        "log_min_sigma":3.5,"log_max_sigma":10.0,"log_num_sigma":7,"log_threshold":float(log_threshold),
+        "center_intensity_max":float(center_intensity_max),"local_contrast_min":float(local_contrast_min),
+        "candidate_count":len(detections)}
+
+def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max_circularity=None,assay="transwell",plated_cells=None,corrected_labels=None,candidate_labels=None,count_method="regions",purple_threshold=20,log_threshold=.085,center_intensity_max=125,local_contrast_min=18):
     if image.ndim!=3 or image.shape[-1]!=3 or image.dtype!=np.uint8 or not image.size:raise ValueError("Require RGB uint8")
     if assay not in ("transwell","colony"):raise ValueError("Unknown stained assay")
     if max_area is not None and (type(max_area) is not int or max_area<p.min_area):raise ValueError("Invalid max area")
@@ -63,6 +139,31 @@ def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max
     if min_circularity is not None and max_circularity is not None and min_circularity>max_circularity:raise ValueError("Invalid circularity interval")
     if plated_cells is not None and (assay!="colony" or type(plated_cells) is not int or plated_cells<=0):raise ValueError("Plated cells must be positive integer for colony assay")
     region,roi=_region(image.shape[:2],roi,exclude)
+    if assay=="transwell" and count_method not in ("nuclei_log","regions"):
+        raise ValueError("count_method must be nuclei_log or regions")
+    if assay=="transwell" and count_method=="nuclei_log" and candidate_labels is None:
+        if max_area is not None or min_circularity is not None or max_circularity is not None:
+            raise ValueError("Area/circularity filters apply only to regions mode")
+        labels,stain,detections,used=_transwell_log_candidates(image,region,p,purple_threshold,log_threshold,center_intensity_max,local_contrast_min)
+        if corrected_labels is not None:
+            labels=checked_labels(corrected_labels,region)
+        objects,m=_metrics(labels,region,p)
+        for obj,prop in zip(objects,regionprops(labels)):
+            obj["centroid_y_px"],obj["centroid_x_px"]=map(float,prop.centroid)
+            obj.pop("area_px2",None)
+            obj.pop("area_um2",None)
+        for key in ("positive_area_px2","positive_area_percent","positive_area_um2"):
+            m.pop(key,None)
+        m.pop("component_count",None)
+        m.update({"object_count":len(objects),"candidate_cell_count":len(objects),
+                  "stained_area_px2":int(stain.sum()),"stained_area_percent":100*stain.sum()/int(region.sum())})
+        warnings=["LoG 输出为细胞核中心候选数，不是完整细胞轮廓；请检查叠加点并人工复核。",
+                  "紫色面积为辅助染色区域指标；检测尺度按 2048×1536 参考视野校准。"]
+        if not objects:warnings.append("未检出候选细胞核；检查染色、焦点、RGB颜色和阈值。")
+        return AssayOutput(labels,objects,m,{"assay":assay,"count_method":"nuclei_log","parameters":asdict(p),
+            "nuclei_log":used,"roi":list(roi),"max_area":max_area,"min_circularity":min_circularity,
+            "max_circularity":max_circularity},warnings,{"roi":region,"stained_mask":stain,
+            "candidate_centers":[{"x_px":x,"y_px":y,"radius_px":r,"center_green":c,"local_contrast":k} for x,y,r,c,k in detections]})
     x0,y0,x1,y1=roi
     crop=image[y0:y1,x0:x1]
     if crop.shape[0]*crop.shape[1]>p.max_pixels:raise ValueError("ROI exceeds pixel budget")
@@ -105,7 +206,7 @@ def stained(image,p,roi=None,exclude=None,max_area=None,min_circularity=None,max
             m["plating_efficiency_percent"]=100*len(objects)/plated_cells
     warnings=["Objects are estimates; circularity/area cannot reliably distinguish pores, debris or overlapping colonies.","Review original image and exclusions before publication."]
     if candidate_labels is None and exclude is not None and p.engine in ("otsu","local"):warnings.append("Adaptive threshold calculated on rectangular ROI, including excluded pixels; exclusions applied before object labeling.")
-    return AssayOutput(labels,objects,m,{"assay":assay,"parameters":asdict(p),"effective_threshold":used,"roi":list(roi),"max_area":max_area,"min_circularity":min_circularity,"max_circularity":max_circularity,"plated_cells":plated_cells},warnings,{"roi":region,"rejected_mask":removed,"rejected_objects":rejected})
+    return AssayOutput(labels,objects,m,{"assay":assay,"count_method":count_method if assay=="transwell" else None,"parameters":asdict(p),"effective_threshold":used,"roi":list(roi),"max_area":max_area,"min_circularity":min_circularity,"max_circularity":max_circularity,"plated_cells":plated_cells},warnings,{"roi":region,"rejected_mask":removed,"rejected_objects":rejected})
 
 def scratch(image,threshold,window=15,closing=3,orientation="vertical",roi=None,exclude=None,pixel_size_um=None,corrected_labels=None,mode="fixed",factor=1.):
     image=_plane(image)

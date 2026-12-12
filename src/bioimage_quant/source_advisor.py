@@ -37,7 +37,7 @@ def suggest_source(problem,images=(),consent=False,previous=None,feedback=None,t
     with tempfile.TemporaryDirectory(prefix="bioimage-source-advice-") as tmp:
         root=Path(tmp);schema=root/"schema.json";out=root/"answer.json"
         schema.write_text(json.dumps({"type":"object","properties":{"source":{"type":"string"},"reason":{"type":"string"}},"required":["source","reason"],"additionalProperties":False}),encoding="utf-8")
-        args=[codex_bridge.executable(),"exec","--ignore-user-config","--ephemeral","--sandbox","read-only","--skip-git-repo-check","--color","never","--output-schema",str(schema),"--output-last-message",str(out)]
+        args=codex_bridge.command_prefix()+["exec","--ignore-user-config","--ephemeral","--sandbox","read-only","--skip-git-repo-check","--color","never","--output-schema",str(schema),"--output-last-message",str(out)]
         for i,path in enumerate(images):
             p=root/f"preview_{i}.png";p.write_bytes(preview_bytes(path));args.extend(["--image",str(p)])
         try:r=subprocess.run(args+["-"],input=prompt,encoding="utf-8",cwd=root,env=codex_bridge.environment(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=timeout,check=False)
