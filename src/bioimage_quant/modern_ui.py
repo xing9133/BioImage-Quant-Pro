@@ -172,7 +172,7 @@ class Workbench:
         split=ttk.Panedwindow(main,orient="horizontal");split.grid(row=2,column=0,sticky="nsew")
         center=ttk.Frame(split,style="Card.TFrame",padding=10);params=ttk.Frame(split,style="Card.TFrame",padding=10)
         split.add(center,weight=4);split.add(params,weight=2)
-        center.columnconfigure(0,weight=1);center.rowconfigure(1,weight=4);center.rowconfigure(3,weight=2)
+        center.columnconfigure(0,weight=1);center.rowconfigure(1,weight=4,minsize=140);center.rowconfigure(3,weight=1)
         tools=ttk.Frame(center,style="Card.TFrame");tools.grid(row=0,column=0,sticky="ew")
         ttk.Label(tools,text="图像工作区",style="Section.TLabel").pack(side="left")
         self.view=tk.StringVar(value="原图")
@@ -183,7 +183,7 @@ class Workbench:
         ttk.Button(tools,text="适应窗口",command=self.fit).pack(side="right",padx=3)
         ttk.Button(tools,text="＋",width=3,command=lambda:self.change_zoom(1.25)).pack(side="right")
         ttk.Button(tools,text="−",width=3,command=lambda:self.change_zoom(.8)).pack(side="right")
-        self.canvas=tk.Canvas(center,bg="#182431",highlightthickness=0);self.canvas.grid(row=1,column=0,sticky="nsew",pady=(8,5));self.canvas.bind("<Configure>",lambda e:self.render())
+        self.canvas=tk.Canvas(center,bg="#182431",highlightthickness=0,height=180);self.canvas.grid(row=1,column=0,sticky="nsew",pady=(8,5));self.canvas.bind("<Configure>",lambda e:self.render())
         self.canvas.bind("<MouseWheel>",lambda e:self.change_zoom(1.25 if e.delta>0 else .8));self.canvas.bind("<Button-4>",lambda e:self.change_zoom(1.25));self.canvas.bind("<Button-5>",lambda e:self.change_zoom(.8))
         self.canvas.bind("<ButtonPress-1>",self.pan_start);self.canvas.bind("<B1-Motion>",self.pan_move);self.canvas.bind("<ButtonRelease-1>",self.pan_end)
         self.caption=ttk.Label(center,text="添加样本后选择一张图片",style="Muted.TLabel");self.caption.grid(row=2,column=0,sticky="ew")
@@ -199,7 +199,7 @@ class Workbench:
         ttk.Label(actions,text="样本列表",style="Section.TLabel").pack(side="left")
         for label,fn in [("预览分割",self.preview),("人工复核",self.review),("汇总复核",self.consolidate),("移除",self.remove)]:
             self.button(actions,label,fn).pack(side="right",padx=3)
-        self.tree=ttk.Treeview(sample_tab,columns=("group","rep","field","file","state"),show="headings",selectmode="browse",height=6)
+        self.tree=ttk.Treeview(sample_tab,columns=("group","rep","field","file","state"),show="headings",selectmode="browse",height=3)
         for k,label,w in [("group","分组",78),("rep","重复ID",80),("field","视野",55),("file","图片",230),("state","状态",80)]:
             self.tree.heading(k,text=label);self.tree.column(k,width=w,stretch=k=="file")
         self.tree.grid(row=1,column=0,sticky="nsew");
@@ -213,7 +213,7 @@ class Workbench:
         self.ai_review_button=ttk.Button(result_actions,text="ChatGPT 复核分析结果",command=self.open_ai_result_review,state="disabled")
         self.ai_review_button.pack(side="left",padx=(6,0))
         ttk.Label(result_actions,text="预览仅供检查；正式结果在确认后导出完整结果目录。",style="Muted.TLabel").pack(side="left",padx=10)
-        self.analysis_results_tree=ttk.Treeview(results_tab,columns=("group","rep","field","metric","value"),show="headings",selectmode="browse")
+        self.analysis_results_tree=ttk.Treeview(results_tab,columns=("group","rep","field","metric","value"),show="headings",selectmode="browse",height=3)
         for k,label,w in (("group","分组",75),("rep","重复ID",85),("field","视野",65),("metric","指标",190),("value","测量值 / 提示",250)):
             self.analysis_results_tree.heading(k,text=label);self.analysis_results_tree.column(k,width=w,stretch=k in ("metric","value"))
         self.analysis_results_tree.grid(row=2,column=0,sticky="nsew")
