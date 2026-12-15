@@ -156,3 +156,6 @@ V0.9.17 paired puncta: separate centroid pairing and bidirectional object/pixel 
 Paired source workflow: select two registered puncta algorithms independently, export batch job, explicit offline execution, separate independent test CSV with mask_a/mask_b; pair identity F1 and overlap-membership F1, percentage-point errors, raw hashes. No automatic paired-source tuning/promotion.
 
 Pair source integration tested with separate synthetic single-channel registrations and an unseen synthetic dual-channel field; real Docker smoke. Same reference file path cannot be used as prediction labels. Mask copies still require independent provenance review.
+
+## BioSlide Studio handoff (experimental)
+Open `handoff.json` from the matching BioSlide target using the new import entry, or start with `--bioslide-handoff <path>`. Local hash and image structure verification; explicit mapping and parameter review. No automatic analysis, result return, or accuracy claim. No changes to frozen algorithm implementations. New CI pending.

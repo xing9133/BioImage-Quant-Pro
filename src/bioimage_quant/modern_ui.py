@@ -166,7 +166,7 @@ class Workbench:
         ttk.Button(header,text="中文帮助",command=lambda:self.safe(lambda:open_help(self.root))).pack(side="right")
         ttk.Label(header,text="本地 CPU  ·  研究预览",foreground=MUTED).pack(side="right",padx=10)
         toolbar=ttk.Frame(main);toolbar.grid(row=1,column=0,sticky="ew",pady=(12,12))
-        for label,fn in [("打开任务",self.load),("保存任务",self.save),("样本管理",self.add),("载入结果",self.load_result)]:
+        for label,fn in [("打开任务",self.load),("导入BioSlide",self.import_bioslide),("保存任务",self.save),("样本管理",self.add),("载入结果",self.load_result)]:
             self.button(toolbar,label,fn).pack(side="left",padx=(0,5))
         self.button(toolbar,"运行批量分析",self.run,True).pack(side="right")
         split=ttk.Panedwindow(main,orient="horizontal");split.grid(row=2,column=0,sticky="nsew")
@@ -478,6 +478,54 @@ class Workbench:
         if not self.busy:self.safe(self.show_view)
         else:self.caption.configure(text="视野已切换 · 等待当前计算结束");self.render()
         self.schedule_preview()
+    def import_bioslide(self,path=None):
+        from .bioslide_receive import load_handoff,make_job,NATIVE,RGB as BRIDGE_RGB
+        if self.busy:return
+        if self.cases and not messagebox.askyesno("替换任务","请先保存现有任务。导入将替换样本列表，继续？",parent=self.root):return
+        path=path or filedialog.askopenfilename(parent=self.root,title="选择BioSlide交接清单",filetypes=[("handoff.json","handoff.json"),("JSON","*.json")])
+        if not path:return
+        data=load_handoff(path,"quant-pro")
+        choices=NATIVE if data["mode"]=="native-yx" else BRIDGE_RGB
+        win=tk.Toplevel(self.root);win.title("BioSlide · 实验及样本映射");win.transient(self.root);win.grab_set()
+        ttk.Label(win,text="选择实验、通道及生物学重复。导入不执行算法；阈值须在主界面校准。",wraplength=650).pack(padx=12,pady=8)
+        assay=tk.StringVar(value="")
+        box=ttk.Combobox(win,textvariable=assay,values=list(choices),state="readonly");box.pack(fill="x",padx=12)
+        frame=ttk.Frame(win);frame.pack(fill="x",padx=12,pady=8)
+        selectors=[]
+        labels=[f"{c}: {name} ({dtype})" for c,name,dtype in data["channels"]]
+        def rebuild(*args):
+            for child in frame.winfo_children():child.destroy()
+            selectors.clear()
+            for role in choices.get(assay.get(),()):
+                row=ttk.Frame(frame);row.pack(fill="x");ttk.Label(row,text=role,width=18).pack(side="left")
+                field=ttk.Combobox(row,values=labels,state="readonly");field.pack(side="left",fill="x",expand=True);selectors.append(field)
+        box.bind("<<ComboboxSelected>>",rebuild)
+        ttk.Label(win,text=f"{len(data['fields'])} 个视野；单张扫描切片可包含多个视野。",wraplength=650).pack(padx=12)
+        def accept():
+            try:
+                k=assay.get()
+                if k not in choices or any(s.current()<0 for s in selectors):raise ValueError("请选择实验及全部通道角色")
+                indices=[data["channels"][s.current()][0] for s in selectors]
+                groups=[];reps=[]
+                for f in data["fields"]:
+                    g=simpledialog.askstring("分组",f"{f['label'] or f['uid']}: 确认实验组",initialvalue=f["group"],parent=win)
+                    if g is None:return
+                    r=simpledialog.askstring("生物学重复",f"{f['label'] or f['uid']}: 输入独立样本编号；同一动物/样本的多个视野使用同一编号",initialvalue=reps[-1] if reps else "",parent=win)
+                    if r is None:return
+                    groups.append(g.strip());reps.append(r.strip())
+                settings=defaults(k)
+                # Do not guess an isotropic scale from anisotropic/missing calibration.
+                scale=data.get("pixel_size_xy_um")
+                if "pixel_size_um" in settings and isinstance(scale,list) and len(scale)==2 and scale[0] is not None and scale[0]==scale[1]:
+                    settings["pixel_size_um"]=scale[0]
+                job=make_job(data,k,indices,groups,reps,settings)
+                if not messagebox.askyesno("校准提示","载入的是待校准的任务。请在主界面检查阈值、算法和参数后再预览/运行。继续？",parent=win):return
+                self.auto_preview.set(False);self.apply_job(job);win.destroy()
+                self.status.set("BioSlide视野已载入 · 请校准参数 · 尚未分析")
+            except Exception as exc:messagebox.showerror("导入失败",str(exc),parent=win)
+        ttk.Button(win,text="确认映射并载入（不运行）",command=accept).pack(padx=12,pady=12)
+        win.wait_window()
+
     def load(self):
         p=filedialog.askopenfilename(parent=self.root,filetypes=[("任务 JSON","*.json")])
         if not p:return
@@ -1271,5 +1319,11 @@ def enable_dpi():
 
 def main():
     enable_dpi()
-    root=tk.Tk();app=Workbench(root);root.after(200,app.home);root.mainloop()
+    import argparse
+    parser=argparse.ArgumentParser();parser.add_argument("--bioslide-handoff")
+    args=parser.parse_args()
+    root=tk.Tk();app=Workbench(root)
+    if args.bioslide_handoff:root.after(200,lambda:app.safe(lambda:app.import_bioslide(args.bioslide_handoff)))
+    else:root.after(200,app.home)
+    root.mainloop()
 if __name__=="__main__":main()
